@@ -1,11 +1,30 @@
-import { HubCreatorIngressPage } from "@/components/hub/hub-creator-ingress-page";
+import Link from "next/link";
+import { HubDevPlatformsHome } from "@/components/hub/dev/hub-dev-platforms-home";
 
 export const metadata = {
-  title: "Creator Hub — 도메인 학습 · 시험 · 게시",
-  description: "사이트를 학습하고, 시험하고, 게시하는 Rimvio Creator Hub",
+  title: "Rimvio Dev Hub",
+  description: "Teach Rimvio new abilities",
 };
 
 /** Creator Hub 진입 (실제 Hub는 hub.rimvio.com). Experience OS는 /hub/create. */
 export default function HubPage() {
-  return <HubCreatorIngressPage />;
+  return (
+    <div>
+      <div className="flex items-center justify-end gap-3 border-b px-4 py-2" style={{ borderColor: "rgba(0,0,0,0.06)" }}>
+        <Link href="/hub/resources" className="text-[12px] font-semibold text-[#6b4cff]">
+          My Resources
+        </Link>
+        <Link href="/hub/harness/builder" className="text-[12px] font-semibold text-[#0F172A]">
+          Harness Builder
+        </Link>
+        <Link href="/hub/harness/labeller" className="text-[12px] font-semibold text-[#0F172A]">
+          Harness Labeller
+        </Link>
+        <Link href="/hub/workspace" className="text-[12px] font-semibold text-[#6b4cff]">
+          Open Rimvio Dev Agent →
+        </Link>
+      </div>
+      <HubDevPlatformsHome />
+    </div>
+  );
 }

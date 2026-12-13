@@ -40,6 +40,18 @@ import { resolveWorkspaceMutationMode } from "@/lib/agent-policy/resolve-workspa
 import { composeAgentVagueClarifyFromWorkspace } from "@/lib/context-run/compose-agent-vague-clarify";
 import { resolveCapabilityIntent } from "@/lib/rimvio-index/resolve-capability-intent";
 import { selectNextCapabilityFromState } from "@/lib/agent-os/select-next-capability";
+import {
+  invokePublishedCapabilityForProductTurn,
+  shouldInvokePublishedCapabilityForProduct,
+} from "@/lib/agent-platform/pipeline/product-invoke-bridge";
+import {
+  resolveCompositeLoopFromUtterance,
+  wantsCompositeResume,
+} from "@/lib/agent-platform/composite/resolve-composite-loop";
+import {
+  resumeCompositeLoopForProduct,
+  runCompositeLoopForProduct,
+} from "@/lib/agent-platform/pipeline/composite-loop-bridge";
 
 export const WORKSPACE_AGENT_LOOP_PHASES = [
   "observe",
@@ -60,6 +72,7 @@ export type WorkspaceAgentToolId =
   | "spatial_discovery"
   | "workspace_prompt"
   | "reality_prepare"
+  | "composite_loop"
   | "noop";
 
 export type WorkspaceAgentLoopResult = {
@@ -73,7 +86,7 @@ export type WorkspaceAgentLoopResult = {
   readonly statusKo: string | null;
   readonly projection: AutoProjectionResult | null;
   readonly verified: boolean;
-  readonly waiting: true;
+  readonly waiting: boolean;
   readonly essayForbidden: true;
   readonly commitPending: boolean;
 };
@@ -226,6 +239,111 @@ export async function runWorkspaceAgentLoop(input: {
     const product = readLastAgentProductTurn();
     if (product?.contextEventId === contextEventId) {
       advanceAgentProductStage(product, "planner");
+    }
+  }
+
+  if (wantsCompositeResume(utterance)) {
+    phases.push("execute_patch");
+    const resumed = await resumeCompositeLoopForProduct({
+      contextEventId,
+      userRequest: utterance,
+    });
+    if (resumed) {
+      const product = readLastAgentProductTurn();
+      if (product?.contextEventId === contextEventId) {
+        advanceAgentProductStage(
+          product,
+          "workspace_patch",
+          resumed.workLogKo,
+        );
+        advanceAgentProductStage(product, "agent_status", resumed.workLogKo);
+      }
+      writeAgentRuntimeProjectionFromWorkspace({ contextEventId });
+      return {
+        ok: resumed.ok,
+        phases,
+        toolId: "composite_loop",
+        patchKind: "composite_resume",
+        contextEventId,
+        workspaceMutated: resumed.ok,
+        statusKo: shorten(resumed.workLogKo),
+        projection: null,
+        verified: resumed.ok,
+        waiting: !resumed.ok,
+        essayForbidden: true,
+        commitPending: false,
+      };
+    }
+  }
+
+  const productTurn = readLastAgentProductTurn();
+  const compositeLoopId =
+    productTurn?.compositeLoopId ?? resolveCompositeLoopFromUtterance(utterance);
+  if (compositeLoopId) {
+    phases.push("execute_patch");
+    const composite = await runCompositeLoopForProduct({
+      loopId: compositeLoopId,
+      contextEventId,
+      userRequest: utterance,
+    });
+    if (productTurn?.contextEventId === contextEventId) {
+      advanceAgentProductStage(
+        productTurn,
+        "workspace_patch",
+        composite.workLogKo,
+      );
+      advanceAgentProductStage(productTurn, "object_discovery");
+      advanceAgentProductStage(productTurn, "agent_status", composite.workLogKo);
+    }
+    writeAgentRuntimeProjectionFromWorkspace({ contextEventId });
+    return {
+      ok: composite.ok,
+      phases,
+      toolId: "composite_loop",
+      patchKind: compositeLoopId,
+      contextEventId,
+      workspaceMutated: composite.stepsCompleted > 0,
+      statusKo: shorten(composite.workLogKo),
+      projection: null,
+      verified: composite.ok,
+      waiting: composite.lastInvoke?.prepareOnly === true,
+      essayForbidden: true,
+      commitPending: false,
+    };
+  }
+
+  const invokeCapabilityId = shouldInvokePublishedCapabilityForProduct(capabilityIntent);
+  if (invokeCapabilityId) {
+    const bridge = await invokePublishedCapabilityForProductTurn({
+      capabilityId: invokeCapabilityId,
+      utterance,
+      contextEventId,
+    });
+    phases.push("execute_patch");
+    if (bridge.invoked) {
+      const product = readLastAgentProductTurn();
+      if (product?.contextEventId === contextEventId) {
+        advanceAgentProductStage(product, "workspace_patch", bridge.workLogKo);
+        if (bridge.ok) {
+          advanceAgentProductStage(product, "object_discovery");
+        }
+        advanceAgentProductStage(product, "agent_status", bridge.workLogKo);
+      }
+      writeAgentRuntimeProjectionFromWorkspace({ contextEventId });
+      return {
+        ok: bridge.ok,
+        phases,
+        toolId: "workspace_patch",
+        patchKind: "invoke_capability",
+        contextEventId,
+        workspaceMutated: Boolean(bridge.result?.output),
+        statusKo: shorten(bridge.workLogKo),
+        projection: null,
+        verified: bridge.ok,
+        waiting: true,
+        essayForbidden: true,
+        commitPending: false,
+      };
     }
   }
 

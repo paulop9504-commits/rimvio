@@ -21,6 +21,11 @@ import {
   resolveMainAgentModel,
 } from "@/lib/main-agent/model-router";
 import { runMainAgentPlannerAssist } from "@/lib/main-agent/planner-assist";
+import {
+  resolveCompositeLoopFromUtterance,
+  wantsCompositeResume,
+} from "@/lib/agent-platform/composite/resolve-composite-loop";
+import { readPersistedGoalState } from "@/lib/agent-platform/persistence/goal-state";
 
 export const AGENT_PRODUCT_PIPELINE_STAGES = [
   "intent",
@@ -68,6 +73,8 @@ export type AgentProductTurn = {
   readonly intentFrame?: RimvioIntentFrame | null;
   readonly intentWorkLogKo?: string | null;
   readonly capabilityIntent?: CapabilityIntentResolution | null;
+  readonly compositeLoopId?: string | null;
+  readonly wantsResume?: boolean;
   /** Main Agent LLM slot (orchestrator-first — not product identity). */
   readonly mainAgentModelId?: string | null;
   readonly mainAgentLlmConfigured?: boolean;
@@ -133,6 +140,13 @@ export function beginAgentProductTurn(input: {
         contextEventId: contextEventId || null,
       })
     : null;
+  const wantsResume = utterance ? wantsCompositeResume(utterance) : false;
+  const compositeLoopId = utterance
+    ? wantsResume
+      ? readPersistedGoalState(contextEventId)?.compositeLoopId ??
+        resolveCompositeLoopFromUtterance(utterance)
+      : resolveCompositeLoopFromUtterance(utterance)
+    : null;
   const intentStatus =
     capabilityIntent?.workLogKo ??
     (intentCompiled?.workLogKo && intentCompiled.commerceCapability
@@ -157,6 +171,8 @@ export function beginAgentProductTurn(input: {
     intentFrame: intentCompiled?.intentFrame ?? null,
     intentWorkLogKo: intentCompiled?.workLogKo ?? null,
     capabilityIntent,
+    compositeLoopId,
+    wantsResume,
     mainAgentModelId: mainModel.id,
     mainAgentLlmConfigured: isMainAgentLlmConfigured(),
   };
