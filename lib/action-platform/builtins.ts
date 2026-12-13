@@ -1,0 +1,197 @@
+import type { ActionManifest } from "@/lib/action-platform/types";
+
+const objectSchema = (
+  properties: ActionManifest["inputSchema"]["properties"],
+  required: string[],
+): ActionManifest["inputSchema"] => ({ type: "object", properties, required });
+
+export const BUILTIN_ACTIONS: ActionManifest[] = [
+  {
+    id: "research.sector-brief",
+    name: "섹터 브리프 엑셀",
+    version: "0.1.0",
+    description: "반도체 뉴스와 주가 등락을 샘플 표로 모아 xlsx 보고서를 만듭니다. 실시간 시세가 아닙니다.",
+    category: "research",
+    intent: "sector_brief_xlsx",
+    tags: ["research", "sector", "news", "brief", "xlsx", "fixture", "semiconductor"],
+    inputSchema: objectSchema(
+      { sector: { type: "string", description: "섹터 이름" } },
+      ["sector"],
+    ),
+    outputSchema: objectSchema(
+      {
+        fileName: { type: "string" },
+        rowCount: { type: "number" },
+        dataMode: { type: "string" },
+      },
+      ["fileName", "rowCount", "dataMode"],
+    ),
+    preconditions: ["샘플 카탈로그 semiconductor-week 가 있다"],
+    steps: [
+      { id: "table", type: "emit_table", fixtureId: "semiconductor-week", title: "반도체 주간 브리프" },
+      { id: "file", type: "write_xlsx", from: "table", filename: "sector-brief.xlsx" },
+    ],
+    effects: ["xlsx 파일 1개 생성"],
+    permissions: [{ id: "local-file", label: "보고서 파일 생성", scope: "workspace-artifact", risk: "low" }],
+    runtimeRequirements: { adapter: "fixture", network: false },
+    verification: { rules: ["file_exists", "output_schema", "min_rows", "columns"] },
+    recovery: { strategy: "retry_same_action", maxAttempts: 2 },
+    evidence: { required: ["artifact_sha256", "output_schema", "data_mode"] },
+    dependencies: [],
+    metadata: {
+      creatorId: "rimvio",
+      dataMode: "fixture",
+      fixtureReason: "실시간 시세·뉴스 API가 연결되어 있지 않습니다.",
+      testInput: { sector: "반도체" },
+      minRows: 3,
+      discoverySynonyms: ["반도체", "섹터 브리프", "주간 뉴스"],
+    },
+  },
+  {
+    id: "commerce.price-compare",
+    name: "판매처 가격 비교",
+    version: "0.1.0",
+    description: "상품 가격, 판매처, 최저가를 샘플 표로 비교해 xlsx로 저장합니다. 쿠팡 등 실제 쇼핑몰을 조회하지 않습니다.",
+    category: "commerce",
+    intent: "price_compare_xlsx",
+    tags: ["commerce", "price", "shopping", "xlsx", "fixture", "compare"],
+    inputSchema: objectSchema(
+      { query: { type: "string", description: "상품명" } },
+      ["query"],
+    ),
+    outputSchema: objectSchema(
+      {
+        fileName: { type: "string" },
+        rowCount: { type: "number" },
+        dataMode: { type: "string" },
+        lowestPrice: { type: "number" },
+        lowestSeller: { type: "string" },
+      },
+      ["fileName", "rowCount", "dataMode", "lowestPrice", "lowestSeller"],
+    ),
+    preconditions: ["샘플 카탈로그 commerce-prices 가 있다"],
+    steps: [
+      { id: "table", type: "emit_table", fixtureId: "commerce-prices", title: "판매처 가격 비교" },
+      { id: "file", type: "write_xlsx", from: "table", filename: "price-compare.xlsx" },
+    ],
+    effects: ["xlsx 파일 1개 생성", "최저가 계산"],
+    permissions: [{ id: "local-file", label: "보고서 파일 생성", scope: "workspace-artifact", risk: "low" }],
+    runtimeRequirements: { adapter: "fixture", network: false },
+    verification: { rules: ["file_exists", "output_schema", "min_rows", "columns", "lowest_price"] },
+    recovery: { strategy: "retry_same_action", maxAttempts: 2 },
+    evidence: { required: ["artifact_sha256", "output_schema", "data_mode"] },
+    dependencies: [],
+    metadata: {
+      creatorId: "rimvio",
+      dataMode: "fixture",
+      fixtureReason: "쇼핑몰 로그인·스크랩 권한이 없습니다. 샘플 판매처만 비교합니다.",
+      testInput: { query: "이어폰" },
+      minRows: 2,
+      discoverySynonyms: ["최저가", "판매처", "쿠팡", "가격 비교"],
+    },
+  },
+  {
+    id: "system.shutdown",
+    name: "Windows 시스템 종료",
+    version: "1.0.0",
+    description:
+      "사용자의 명시적 요청에 따라 현재 Windows 컴퓨터를 종료하는 기능. 기본은 Dry Run이며 강제 종료(/f)는 사용하지 않습니다.",
+    category: "system",
+    intent: "system_shutdown",
+    tags: ["system", "shutdown", "power", "windows", "destructive"],
+    inputSchema: objectSchema(
+      {
+        confirmation: {
+          type: "boolean",
+          description: "사용자가 종료를 확인했는지 (true 필수)",
+        },
+      },
+      ["confirmation"],
+    ),
+    outputSchema: objectSchema(
+      {
+        accepted: { type: "boolean", description: "Runtime이 종료 요청을 접수했는지" },
+        status: { type: "string", description: "dry_run | scheduled | rejected | ..." },
+        message: { type: "string", description: "사용자 안내 (전원 차단 완료 주장 금지)" },
+      },
+      ["accepted", "status", "message"],
+    ),
+    preconditions: ["명시적 종료 요청", "confirmation=true", "destructive 승인"],
+    steps: [{ id: "shutdown", type: "windows_shutdown", delaySeconds: 60 }],
+    effects: ["windows_shutdown_request", "destructive"],
+    permissions: [
+      {
+        id: "os-shutdown",
+        label: "Windows 시스템 종료",
+        scope: "os.power",
+        risk: "critical",
+        destructive: true,
+        requiresConfirmation: true,
+      },
+    ],
+    runtimeRequirements: { adapter: "windows-local", network: false },
+    verification: { rules: ["runtime_accepted", "output_schema"] },
+    recovery: { strategy: "cancel_before_execute", maxAttempts: 1 },
+    evidence: { required: ["runtime_result", "output_schema", "data_mode"] },
+    dependencies: [],
+    metadata: {
+      creatorId: "rimvio",
+      dataMode: "live",
+      testInput: { confirmation: true },
+      minRows: 0,
+      discoverySynonyms: ["컴퓨터 꺼", "시스템 종료", "전원 끄기", "shutdown"],
+    },
+  },
+  {
+    id: "research.stock-brief",
+    name: "상장 기업 주가 브리프",
+    version: "1.0.0",
+    description:
+      "사용자가 요청한 상장 기업의 현재 또는 최신 이용 가능 주가와 종목 식별 정보를 외부 시세 소스에서 수집해 Excel로 정리합니다. 지연 시세일 수 있으며 샘플 가격을 실제처럼 반환하지 않습니다.",
+    category: "research",
+    intent: "stock_brief_xlsx",
+    tags: ["research", "stock", "quotes", "live", "xlsx", "market", "companies"],
+    inputSchema: objectSchema(
+      {
+        companies: { type: "array", description: "기업명 또는 종목 코드 목록" },
+        market: { type: "string", description: "시장 힌트 (예: KRX)" },
+        requested_fields: { type: "array", description: "price, symbol, asOf, source" },
+        output_format: { type: "string", description: "xlsx" },
+      },
+      ["companies"],
+    ),
+    outputSchema: objectSchema(
+      {
+        companies: { type: "array", description: "수집된 기업 행" },
+        source_urls: { type: "array", description: "출처 URL" },
+        collected_at: { type: "string" },
+        verification: { type: "object" },
+        report_file: { type: "string" },
+      },
+      ["companies", "source_urls", "collected_at", "verification", "report_file"],
+    ),
+    preconditions: ["외부 시세 Provider 연결", "종목 식별 가능"],
+    steps: [{ id: "brief", type: "stock_brief", filename: "stock-brief.xlsx" }],
+    effects: ["xlsx 파일 1개 생성", "live quotes"],
+    permissions: [
+      { id: "outbound-quote", label: "외부 시세 조회", scope: "network.quote", risk: "medium" },
+    ],
+    runtimeRequirements: { adapter: "api", network: true },
+    verification: { rules: ["file_exists", "output_schema", "min_rows", "columns", "live_quotes", "companies_covered"] },
+    recovery: { strategy: "retry_same_action", maxAttempts: 2 },
+    evidence: { required: ["artifact_sha256", "output_schema", "data_mode", "runtime_result"] },
+    dependencies: [],
+    metadata: {
+      creatorId: "rimvio",
+      dataMode: "live",
+      testInput: {
+        companies: ["삼성전자", "SK하이닉스"],
+        market: "KRX",
+        requested_fields: ["price", "symbol", "asOf", "source"],
+        output_format: "xlsx",
+      },
+      minRows: 1,
+      discoverySynonyms: ["상장 기업", "현재 주가", "최신 시세", "종목"],
+    },
+  },
+];

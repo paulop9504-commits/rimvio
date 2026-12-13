@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { AgentCoordinationAttentionMount } from "@/components/market/agent-coordination-attention-mount";
+import { RimvioProductHubBootstrap } from "@/components/hub-bridge/rimvio-product-hub-bootstrap";
 import { CoordinationMountErrorBoundary } from "@/components/market/coordination-mount-error-boundary";
 import { AuthGate } from "@/components/auth-gate";
 import { Providers } from "@/components/providers";
@@ -19,6 +20,7 @@ export function RootShell({ children, initialLocale }: RootShellProps) {
     <Providers initialLocale={initialLocale}>
       <CoordinationMountErrorBoundary>
         <AgentCoordinationAttentionMount />
+        <RimvioProductHubBootstrap />
       </CoordinationMountErrorBoundary>
       <Suspense fallback={null}>
         <AuthGate>{children}</AuthGate>

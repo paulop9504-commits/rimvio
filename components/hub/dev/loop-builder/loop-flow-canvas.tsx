@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
+  ReactFlowProvider,
   Background,
   Controls,
   MiniMap,
@@ -10,6 +11,7 @@ import {
   applyNodeChanges,
   applyEdgeChanges,
   addEdge,
+  useReactFlow,
   type Connection,
   type Edge,
   type Node,
@@ -41,6 +43,8 @@ export type LoopFlowCanvasProps = {
   readonly highlightEdgeKeys?: readonly string[];
   readonly testStatusByNodeId?: Readonly<Record<string, LoopFlowNodeData["testStatus"]>>;
   readonly runningNodeId?: string | null;
+  /** Increment to trigger fitView (Auto Layout, Fit button). */
+  readonly fitViewSignal?: number;
 };
 
 function edgeLabelForKind(kind: ReturnType<typeof inferEdgeKindForConnection>): string | undefined {
@@ -51,8 +55,9 @@ function edgeLabelForKind(kind: ReturnType<typeof inferEdgeKindForConnection>): 
   return undefined;
 }
 
-export function LoopFlowCanvas(props: LoopFlowCanvasProps) {
+function LoopFlowCanvasInner(props: LoopFlowCanvasProps) {
   const reactFlowWrapper = useRef<HTMLDivElement>(null);
+  const { screenToFlowPosition, fitView } = useReactFlow();
 
   const flowOptions = useMemo(
     () => ({
@@ -95,6 +100,11 @@ export function LoopFlowCanvas(props: LoopFlowCanvasProps) {
       }),
     );
   }, [props.loop, props.selectedNodeId, props.highlightEdgeKeys, flowOptions, animatedEdgeKeys]);
+
+  useEffect(() => {
+    if (props.fitViewSignal == null) return;
+    void fitView({ padding: 0.2, duration: 280 });
+  }, [props.fitViewSignal, fitView]);
 
   const syncLoop = useCallback(
     (nextNodes: Node<LoopFlowNodeData>[], nextEdges: Edge<LoopFlowEdgeData>[]) => {
@@ -161,20 +171,21 @@ export function LoopFlowCanvas(props: LoopFlowCanvasProps) {
     (event: React.DragEvent) => {
       event.preventDefault();
       const kind = event.dataTransfer.getData("application/rimvio-loop-kind") as LoopNodeKind;
-      if (!kind || !reactFlowWrapper.current) return;
+      if (!kind) return;
 
-      const bounds = reactFlowWrapper.current.getBoundingClientRect();
-      const position = {
-        x: event.clientX - bounds.left - 100,
-        y: event.clientY - bounds.top - 40,
-      };
+      const position = screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      });
 
       const id = `n_${kind.toLowerCase()}_${Date.now()}`;
-      const loopNode = createLoopNode(kind, id);
+      const loopNode = createLoopNode(kind, id, undefined, {
+        ...(kind === "CUSTOM" ? { customCode: "// custom block\n" } : {}),
+      });
       const newNode: Node<LoopFlowNodeData> = {
         id,
         type: resolveFlowNodeType(kind),
-        position,
+        position: { x: position.x - 84, y: position.y - 28 },
         data: { loopNode },
       };
 
@@ -183,7 +194,7 @@ export function LoopFlowCanvas(props: LoopFlowCanvasProps) {
       props.onSelectNode(id);
       syncLoop(nextNodes, edges);
     },
-    [nodes, edges, props, syncLoop],
+    [nodes, edges, props, syncLoop, screenToFlowPosition],
   );
 
   return (
@@ -198,12 +209,13 @@ export function LoopFlowCanvas(props: LoopFlowCanvasProps) {
         onDragOver={onDragOver}
         nodeTypes={LOOP_FLOW_NODE_TYPES}
         edgeTypes={LOOP_FLOW_EDGE_TYPES}
-        fitView
-        fitViewOptions={{ padding: 0.2 }}
+        defaultViewport={{ x: 0, y: 0, zoom: 1 }}
         minZoom={0.25}
         maxZoom={1.75}
         deleteKeyCode={["Backspace", "Delete"]}
         multiSelectionKeyCode="Shift"
+        snapToGrid
+        snapGrid={[16, 16]}
         onSelectionChange={({ nodes: selectedNodes }) => {
           props.onSelectNode(selectedNodes[0]?.id ?? null);
         }}
@@ -229,9 +241,17 @@ export function LoopFlowCanvas(props: LoopFlowCanvasProps) {
           position="top-left"
           className="rounded-lg border border-[#e5e7eb] bg-white/90 px-2 py-1 text-[9px] text-[#6b7280] shadow-sm backdrop-blur"
         >
-          {props.loop.nodes.length} nodes · {props.loop.edges.length} edges
+          {props.loop.nodes.length} nodes · {props.loop.edges.length} edges · pan · zoom · connect
         </Panel>
       </ReactFlow>
     </div>
+  );
+}
+
+export function LoopFlowCanvas(props: LoopFlowCanvasProps) {
+  return (
+    <ReactFlowProvider>
+      <LoopFlowCanvasInner {...props} />
+    </ReactFlowProvider>
   );
 }

@@ -30,13 +30,14 @@ async function callGeminiGenerateContent(input: {
   maxOutputTokens?: number;
   jsonMode?: boolean;
   thinkingBudget?: number | null;
+  model?: string;
 }): Promise<{ text: string | null; truncated: boolean }> {
   const apiKey = geminiApiKey();
   if (!apiKey) {
     return { text: null, truncated: false };
   }
 
-  const model = geminiVisionModel();
+  const model = input.model?.trim() || geminiVisionModel();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   try {
@@ -99,6 +100,7 @@ export async function callGeminiTextJson(input: {
   userText: string;
   temperature?: number;
   maxTokens?: number;
+  model?: string;
 }): Promise<string | null> {
   const result = await callGeminiGenerateContent({
     systemPrompt: input.systemPrompt,
@@ -107,6 +109,7 @@ export async function callGeminiTextJson(input: {
     maxOutputTokens: input.maxTokens ?? geminiJsonMaxOutputTokens(),
     jsonMode: true,
     thinkingBudget: null,
+    model: input.model,
   });
   return result.text;
 }

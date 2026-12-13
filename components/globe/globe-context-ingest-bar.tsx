@@ -24,6 +24,7 @@ import { validateIngestMediaFiles } from "@/lib/globe/validate-ingest-media-file
 import { canQuickListMarketCompose } from "@/lib/globe/market/build-market-quick-list-draft";
 import { dispatchContextRun } from "@/lib/context-run/dispatch-context-run";
 import { applyGlobeWorkspaceAgentTurn } from "@/lib/context-run/apply-globe-workspace-agent-turn";
+import { MainAgentModelPicker } from "@/components/main-agent/main-agent-model-picker";
 import { isWorkspaceAgentWorkUtterance } from "@/lib/context-run/is-workspace-agent-work-utterance";
 import { isPcPurchaseContinuityUtterance } from "@/lib/pc-local-agent/purchase-intent";
 import { startPcPurchaseAgentRun } from "@/lib/pc-local-agent/run-purchase-agent";
@@ -221,6 +222,7 @@ export const GlobeContextIngestBar = forwardRef<
     useComposerHint();
   const photoRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const runModelIdRef = useRef<string | null>(null);
   const liveLocation = useLiveLocationSnapshot();
   const isDiscovery = layerMode === "discovery";
   const isPill = compactPillProp ?? (mapPromptMode && !isDiscovery);
@@ -767,6 +769,7 @@ export const GlobeContextIngestBar = forwardRef<
             explicitContextEventId: routingContextEventId ?? attachHintId,
             lat: userLat ?? liveLocation?.lat ?? null,
             lng: userLng ?? liveLocation?.lng ?? null,
+            mainAgentModelId: runModelIdRef.current,
           });
           if (agent.handled) {
             const graphId = ensureGlobeChatGraphId();
@@ -1163,6 +1166,15 @@ export const GlobeContextIngestBar = forwardRef<
             />
           </div>
           )}
+
+          {!isDiscovery ? (
+            <MainAgentModelPicker
+              variant={isLightPill ? "light" : isPill ? "pill" : "workspace"}
+              onActiveModelChange={(model) => {
+                runModelIdRef.current = model.id;
+              }}
+            />
+          ) : null}
 
           {!isDiscovery ? (
             <button

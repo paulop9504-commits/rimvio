@@ -69,6 +69,24 @@ npm run build                # production build
 
 ---
 
+## Action Platform
+
+Agent, Hub, and Studio are a module in this app. Globe stays on `/`.
+
+| Surface | Local |
+|---|---|
+| Agent | http://localhost:3000/platform/agent |
+| Hub | http://localhost:3000/platform/hub |
+| Studio | http://localhost:3000/platform/studio |
+
+```bash
+npm run test:action-platform
+```
+
+Docs: [docs/action-platform/PRODUCT_ARCHITECTURE.md](./docs/action-platform/PRODUCT_ARCHITECTURE.md) · [ARCHITECTURE.md](./docs/action-platform/ARCHITECTURE.md). Sample market and price actions are labeled fixture data. Payouts are not implemented.
+
+---
+
 ## Changelog
 
 See [CHANGELOG.md](./CHANGELOG.md) · latest: **context hubs** (plug-in departure airports, flight deep links).

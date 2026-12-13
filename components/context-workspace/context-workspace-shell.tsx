@@ -76,6 +76,21 @@ import { WorkspaceMapView } from "@/components/context-workspace/workspace-map-v
 import { WorkspaceMapMediaEmbed } from "@/components/context-workspace/workspace-map-media-embed";
 import { WorkspaceObjectCarousel } from "@/components/context-workspace/workspace-object-carousel";
 import { WorkspaceGptPlaceListPanel } from "@/components/context-workspace/workspace-gpt-place-list-panel";
+import {
+  WorkspaceDetailRail,
+  WorkspaceItineraryStrip,
+  WorkspaceStateBar,
+  WorkspaceTransactionFlow,
+  useWorkspaceUiMode,
+} from "@/components/platform-workspace";
+import { buildWorkspaceIntentChips } from "@/lib/platform-workspace";
+import { readLodgingBookingSlots } from "@/lib/globe/context-hub/lodging-booking-slots";
+import {
+  defaultTransactionDraft,
+  writeWorkspaceTransactionDraft,
+  writeWorkspaceUiMode,
+} from "@/lib/platform-workspace/workspace-ui-mode";
+import { applyWorkspaceCapabilityOp } from "@/lib/workspace-capability/apply-capability-op";
 import { WorkspaceCursorDock } from "@/components/context-workspace/workspace-cursor-dock";
 import type { CalloutSessionValue } from "@/lib/callout/callout-session";
 import type { CalloutHandlers, Evidence } from "@/lib/callout/types";
@@ -146,8 +161,10 @@ export type ContextWorkspaceShellProps = {
   contextEventId: string | null | undefined;
   projectTitleKo?: string | null;
   className?: string;
-  /** overlay = full-screen dialog (default). pane = embed in chat|workspace split. */
-  layout?: "overlay" | "pane";
+  /** overlay = full-screen dialog (default). pane = embed in chat|workspace split. platform = 5-pane mockup rail. */
+  layout?: "overlay" | "pane" | "platform";
+  /** Chat column chip taps → same NL path as composer (platform layout). */
+  onIntentChipAction?: (utterance: string) => void;
 };
 
 function formatRating(rating: number | null): string {
@@ -202,6 +219,7 @@ export function ContextWorkspaceShell({
   projectTitleKo = null,
   className,
   layout = "overlay",
+  onIntentChipAction,
 }: ContextWorkspaceShellProps) {
   const [state, setState] = useState<ContextWorkspaceState | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -1049,6 +1067,39 @@ export function ContextWorkspaceShell({
     copy.globe.workspaceOpenTitle;
   const progress = state ? estimateWorkspaceProgressPercent(state) : 0;
   const eventId = contextEventId?.trim() ?? "";
+  const { mode: workspaceUiMode, setUiMode: setWorkspaceUiMode } =
+    useWorkspaceUiMode(eventId);
+  const intentChips = useMemo(() => {
+    if (!state) return [];
+    const event = eventId ? findLifeEventCandidate(eventId) : null;
+    const guestCount = event ? readLodgingBookingSlots(event)?.guestCount ?? null : null;
+    return buildWorkspaceIntentChips(state, { guestCount });
+  }, [state, eventId]);
+  const platformDays = useMemo(() => {
+    const days = state?.realityDraft?.days;
+    if (!days?.length) return [];
+    return days.map((d) => ({ day: d.day }));
+  }, [state?.realityDraft?.days]);
+  const onPlatformPlaceSelect = useCallback(
+    (nodeId: string) => {
+      onPlaceListSelect(nodeId);
+      if (eventId) {
+        writeWorkspaceUiMode(eventId, "detail");
+      }
+      setWorkspaceUiMode("detail");
+    },
+    [eventId, onPlaceListSelect, setWorkspaceUiMode],
+  );
+  const onPlatformMapSelect = useCallback(
+    (nodeId: string, _titleHint?: string | null) => {
+      onPlaceListSelect(nodeId);
+      if (eventId) {
+        writeWorkspaceUiMode(eventId, "detail");
+      }
+      setWorkspaceUiMode("detail");
+    },
+    [eventId, onPlaceListSelect, setWorkspaceUiMode],
+  );
   const selectedNode =
     mapFocusNodes.find((n) => n.id === venueSelectedId) ??
     visibleNodes.find((n) => n.id === venueSelectedId) ??
@@ -1066,6 +1117,7 @@ export function ContextWorkspaceShell({
         })
       : null;
   const useCapabilityChrome =
+    layout !== "platform" &&
     !preferMobileWorkspace &&
     capabilityChromeNeeded(capabilityLayout) &&
     capabilityView != null &&
@@ -1534,7 +1586,8 @@ export function ContextWorkspaceShell({
     return null;
   }
 
-  const isPane = layout === "pane";
+  const isPlatform = layout === "platform";
+  const isPane = layout === "pane" || isPlatform;
   const frameClass = isPane
     ? "pointer-events-auto relative flex h-full min-h-0 w-full flex-col bg-[#eef1f5]"
     : "pointer-events-auto fixed inset-0 z-[10150] flex flex-col bg-[#eef1f5]";
@@ -1568,6 +1621,167 @@ export function ContextWorkspaceShell({
       ) : null}
     </>
   );
+
+  if (isPlatform && !preferMobileWorkspace) {
+    const showDetailRail = workspaceUiMode === "detail" && selectedNode;
+    const showTransaction = workspaceUiMode === "transaction" && selectedNode;
+
+    return (
+      <div
+        className={cn(frameClass, className)}
+        role={frameRole}
+        aria-label={copy.globe.workspaceOpenTitle}
+        aria-modal={isPane ? undefined : "true"}
+        data-context-workspace-open
+        data-workspace-layout={layout}
+        data-workspace-platform
+      >
+        <WorkspaceStateBar
+          chips={intentChips}
+          days={platformDays}
+          focusedDay={capabilityLayout?.focusedDay ?? null}
+          platformStyle
+          onDaySelect={(day) => {
+            applyWorkspaceCapabilityOp({
+              contextEventId: eventId,
+              op: { type: "set_focused_day", day },
+            });
+          }}
+          onChipAction={onIntentChipAction}
+          onFilterClick={
+            onIntentChipAction
+              ? () => onIntentChipAction("조건을 더 좁혀줘")
+              : undefined
+          }
+          onViewSchedule={
+            onIntentChipAction
+              ? () => onIntentChipAction("일정 보여줘")
+              : undefined
+          }
+          onFullMap={() => setMapFocusKind(null)}
+        />
+
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1">
+            <div className="flex w-[min(300px,28%)] shrink-0 flex-col border-r border-black/[0.06] bg-white">
+              <WorkspaceGptPlaceListPanel
+                open
+                embedded
+                contextEventId={eventId}
+                nodes={carouselNodes}
+                workspace={state}
+                selectedId={selectedId}
+                searching={carouselNodes.length === 0}
+                onSelect={onPlatformPlaceSelect}
+                onClose={() => setListOpen(false)}
+                className="h-full max-h-none"
+                anchorPoint={preferredMapCenter}
+                regionKo={
+                  state.constraintMemory?.nearLabelKo?.trim() ||
+                  state.realityDraft?.destinationKo?.trim() ||
+                  null
+                }
+              />
+            </div>
+
+            <div className="relative min-h-0 min-w-0 flex-1">
+              <WorkspaceMapView
+                pins={mapPins}
+                selectedId={selectedId}
+                onSelectPin={onPlatformMapSelect}
+                onPinToggle={onPinToggle}
+                onRemovePin={onRemovePin}
+                onPrepareReserve={onPrepareReserve}
+                onOpenField={onOpenField}
+                routeLineCoords={routeLineCoords}
+                contextEventId={eventId}
+                preferredCenter={preferredMapCenter}
+                floatingCallouts={[]}
+                evidenceHighlight={evidenceHighlight}
+                decisionProjections={decisionProjections}
+                selectedDecisionEntityId={
+                  workspaceProjection.mode === "compare_decision"
+                    ? workspaceProjection.selectedEntityId
+                    : null
+                }
+                onDecisionSelect={onDecisionSelect}
+                compareRelationshipEdges={compareRelationshipEdges}
+                compareEntityTitles={compareEntityTitles}
+                onCalloutRequestWorkspace={(entityId) => {
+                  onPlatformMapSelect(entityId);
+                }}
+              />
+
+              {showTransaction && selectedNode ? (
+                <WorkspaceTransactionFlow
+                  contextEventId={eventId}
+                  node={selectedNode}
+                  totalLabel={selectedNode.amountLabel?.trim() || null}
+                  onExit={() => {
+                    setWorkspaceUiMode("discover");
+                    writeWorkspaceUiMode(eventId, "discover");
+                  }}
+                  onPrepare={() => onPrepareReserve(selectedNode.id)}
+                  onComplete={() => {
+                    appendWorkspaceChatTurn({
+                      contextEventId: eventId,
+                      role: "assistant",
+                      text: copy.globe.platformWorkspaceTxCompleteBody(
+                        selectedNode.title,
+                      ),
+                    });
+                    setCommitPreviewOpen(true);
+                  }}
+                />
+              ) : null}
+            </div>
+
+            {showDetailRail && selectedNode ? (
+              <WorkspaceDetailRail
+                contextEventId={eventId}
+                node={selectedNode}
+                workspace={state}
+                onClose={() => {
+                  setPeekClosed(true);
+                  setWorkspaceUiMode("discover");
+                  writeWorkspaceUiMode(eventId, "discover");
+                }}
+                onStartTransaction={() => {
+                  writeWorkspaceTransactionDraft(eventId, {
+                    ...defaultTransactionDraft(),
+                    step: "guest",
+                  });
+                  setWorkspaceUiMode("transaction");
+                  writeWorkspaceUiMode(eventId, "transaction");
+                }}
+                onPrepareReserve={onPrepareReserve}
+                onAddToItinerary={() => {
+                  toast.message(copy.globe.platformWorkspaceAddToItinerary, {
+                    description: "Draft 일정에 반영할 수 있어요 · Commit 아님",
+                  });
+                }}
+              />
+            ) : null}
+          </div>
+
+          {state.realityDraft ? (
+            <WorkspaceItineraryStrip
+              draft={state.realityDraft}
+              focusedDay={capabilityLayout?.focusedDay ?? null}
+              onDaySelect={(day) => {
+                applyWorkspaceCapabilityOp({
+                  contextEventId: eventId,
+                  op: { type: "set_focused_day", day },
+                });
+              }}
+            />
+          ) : null}
+        </div>
+
+        {sharedSheets}
+      </div>
+    );
+  }
 
   if (useCapabilityChrome && capabilityLayout && capabilityView) {
     return (

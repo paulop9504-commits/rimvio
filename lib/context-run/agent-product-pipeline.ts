@@ -16,6 +16,11 @@ import { runNlIntentCompilerStage } from "@/lib/context-run/compile-nl-intent";
 import type { RimvioIntentFrame } from "@/lib/rimvio-protocol/intent";
 import type { CapabilityIntentResolution } from "@/lib/rimvio-index/types";
 import { resolveCapabilityIntent } from "@/lib/rimvio-index/resolve-capability-intent";
+import {
+  isMainAgentLlmConfigured,
+  resolveMainAgentModel,
+} from "@/lib/main-agent/model-router";
+import { runMainAgentPlannerAssist } from "@/lib/main-agent/planner-assist";
 
 export const AGENT_PRODUCT_PIPELINE_STAGES = [
   "intent",
@@ -63,6 +68,10 @@ export type AgentProductTurn = {
   readonly intentFrame?: RimvioIntentFrame | null;
   readonly intentWorkLogKo?: string | null;
   readonly capabilityIntent?: CapabilityIntentResolution | null;
+  /** Main Agent LLM slot (orchestrator-first — not product identity). */
+  readonly mainAgentModelId?: string | null;
+  readonly mainAgentLlmConfigured?: boolean;
+  readonly mainAgentLlmAssistKo?: string | null;
 };
 
 let lastProductTurn: AgentProductTurn | null = null;
@@ -98,6 +107,8 @@ export function beginAgentProductTurn(input: {
   readonly contextEventId: string;
   readonly utterance: string;
   readonly source?: "context-run" | "action-chat" | "workstream" | "engine";
+  /** Cursor composer — per-run model override (client session). */
+  readonly mainAgentModelId?: string | null;
 }): AgentProductTurn {
   const contextEventId = input.contextEventId.trim();
   const utterance = input.utterance.trim();
@@ -128,6 +139,10 @@ export function beginAgentProductTurn(input: {
       ? intentCompiled.workLogKo
       : null);
 
+  const mainModel = resolveMainAgentModel({
+    preferredModelId: input.mainAgentModelId,
+  });
+
   const turn: AgentProductTurn = {
     contextEventId,
     utterance,
@@ -142,10 +157,42 @@ export function beginAgentProductTurn(input: {
     intentFrame: intentCompiled?.intentFrame ?? null,
     intentWorkLogKo: intentCompiled?.workLogKo ?? null,
     capabilityIntent,
+    mainAgentModelId: mainModel.id,
+    mainAgentLlmConfigured: isMainAgentLlmConfigured(),
   };
   lastProductTurn = turn;
   emitProductTurnChange();
   return turn;
+}
+
+/** Phase 1 async — LLM assist after deterministic Index (never blocks spine). */
+export async function enrichAgentProductTurnWithPlannerAssist(
+  turn: AgentProductTurn,
+): Promise<AgentProductTurn> {
+  if (!utteranceGuard(turn.utterance)) {
+    return turn;
+  }
+  const assist = await runMainAgentPlannerAssist({
+    utterance: turn.utterance,
+    capabilityIntent: turn.capabilityIntent ?? null,
+    preferredModelId: turn.mainAgentModelId,
+  });
+  if (!assist.applied || !assist.workLogKo) {
+    return turn;
+  }
+  const next: AgentProductTurn = {
+    ...turn,
+    mainAgentLlmAssistKo: assist.workLogKo,
+    statusLog: [...turn.statusLog, assist.workLogKo],
+  };
+  lastProductTurn = next;
+  appendAgentActivityForStage("planner", { detailKo: assist.workLogKo });
+  emitProductTurnChange();
+  return next;
+}
+
+function utteranceGuard(utterance: string): boolean {
+  return Boolean(utterance.trim());
 }
 
 export function advanceAgentProductStage(

@@ -1,0 +1,34 @@
+---
+description: Rimvio autonomous product UI — design-before-code, tokens, states, button→surface mapping (Hub + root app)
+globs: "{app,components,lib}/**/*.{tsx,ts,css},rimvio-agent-and-hub/frontend/**/*.{tsx,ts,css}"
+alwaysApply: false
+---
+
+# Rimvio UI (Product Design Law)
+
+Read **`DESIGN.md`** (workspace index) for which repo you are editing.
+
+**Hub work:** follow `rimvio-agent-and-hub/DESIGN.md` + `frontend/lib/design/tokens.ts`.  
+**Root app work:** follow `apple-mobile-ui-prompt.mdc` + story layer rules.
+
+**Workflow:** 기능 정의 → 화면 설계 → 구현 → 브라우저 검증.
+
+Use skill **`.cursor/skills/screen-designer/SKILL.md`** (or `rimvio-agent-and-hub/.cursor/skills/screen-designer/`) for new features and UX changes.
+
+## Core rules
+
+- Product designer mindset — not button-only diffs
+- Survey routes, nav, handlers, APIs before coding; do not drop existing behavior silently
+- Match button **intent** to surface (workspace, panel, modal, inline, page)
+- Define loading · empty · error · success on every screen
+- One primary purpose per screen; large work area; minimal decorative chrome
+- Wire real actions or disable with reason — no fake completion
+- Verify 1440 / 768 / 390 in browser
+
+## Creator (Hub)
+
+Live Browser + Knowledge Inspector; Runtime streaming — not iframe-first or “new tab” as primary UX.
+
+## Policy
+
+Do not auto-decide payment, permissions, deletion, or external side effects.

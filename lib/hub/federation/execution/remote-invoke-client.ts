@@ -12,6 +12,8 @@ import { resolveCredentialForExecution } from "@/lib/hub/federation/credential-v
 import { checkRemotePermission } from "@/lib/hub/federation/permission/delegation-policy";
 import { readCachedHubScan } from "@/lib/hub/federation/discovery/remote-hub-scan";
 import { SHOPPING_HUB_ID } from "@/lib/hub/federation/seeds/shopping-hub-seed";
+import { isRimvioProductHub } from "@/lib/hub-bridge/product-hub";
+import { invokeHubCertifiedCapability } from "@/lib/hub-bridge/invoke-certified-capability";
 
 function simulateInvoke(
   cap: FederatedCapabilityRef,
@@ -106,6 +108,15 @@ export async function invokeRemoteCapability(input: RemoteInvokeInput): Promise<
         attemptedHubIds: [input.hubId],
       };
     }
+  }
+
+  if (isRimvioProductHub(hub)) {
+    return invokeHubCertifiedCapability({
+      hub,
+      capabilityId: input.capabilityId,
+      platformId: cap.platformId,
+      payload: input.input,
+    });
   }
 
   const result = simulateInvoke(cap, input.input);

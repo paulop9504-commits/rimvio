@@ -1,0 +1,236 @@
+import type { DiscoveryHit } from "@/lib/action-platform/discovery";
+import { parseCompanyNames } from "@/lib/action-platform/providers/stock-quote";
+import type { ActionManifest } from "@/lib/action-platform/types";
+
+export type CompositionNode = {
+  actionId: string;
+  name: string;
+  reason: string;
+  dependsOn: string[];
+  parallelGroup: number;
+};
+
+export type CompositionPlan = {
+  nodes: CompositionNode[];
+  notes: string[];
+  schemaWarnings: string[];
+};
+
+function outputKeys(action: ActionManifest): string[] {
+  return Object.keys(action.outputSchema.properties ?? {});
+}
+
+function inputKeys(action: ActionManifest): string[] {
+  return Object.keys(action.inputSchema.properties ?? {});
+}
+
+/** Soft compatibility: shared property names or generic artifact→consumer. */
+export function schemasCompatible(producer: ActionManifest, consumer: ActionManifest): {
+  ok: boolean;
+  overlap: string[];
+  detail: string;
+} {
+  const out = new Set(outputKeys(producer));
+  const inn = inputKeys(consumer);
+  const overlap = inn.filter((key) => out.has(key));
+  if (overlap.length > 0) {
+    return { ok: true, overlap, detail: `overlap:${overlap.join(",")}` };
+  }
+  // Artifact producers can feed office-style consumers later; mark soft link
+  const producesFile = producer.effects.some((effect) => /xlsx|file|artifact|report/i.test(effect));
+  const consumesData = consumer.effects.some((effect) => /analy|report|xlsx|write/i.test(effect));
+  if (producesFile && consumesData) {
+    return { ok: true, overlap: ["artifact"], detail: "soft:artifact→consumer" };
+  }
+  // Independent fetch actions: no dependency required
+  return { ok: false, overlap: [], detail: "no_schema_overlap" };
+}
+
+/**
+ * Compose Hub Actions into an execution graph.
+ * Does not open Studio files — Manifest I/O only.
+ */
+export function composeActionPlan(hits: DiscoveryHit[], maxActions = 4): CompositionPlan {
+  if (hits.length === 0) {
+    return { nodes: [], notes: ["Hub Discovery 결과 없음"], schemaWarnings: [] };
+  }
+
+  const exclusive = (action: ActionManifest) =>
+    action.permissions.some((permission) => permission.destructive && permission.requiresConfirmation);
+
+  // Destructive confirmed Actions never auto-compose with other Actions
+  if (hits[0] && exclusive(hits[0].action)) {
+    return {
+      nodes: [
+        {
+          actionId: hits[0].action.id,
+          name: hits[0].action.name,
+          reason: `exclusive destructive · score ${hits[0].score}`,
+          dependsOn: [],
+          parallelGroup: 0,
+        },
+      ],
+      notes: [
+        "Agent는 Hub Registry Manifest만 사용합니다. Studio 소스 코드를 실행하지 않습니다.",
+        "파괴적 Action은 단독 Composition만 허용합니다.",
+      ],
+      schemaWarnings: [],
+    };
+  }
+
+  // Keep strong matches only — avoid chaining unrelated catalog Actions (e.g. research + commerce).
+  const topScore = hits[0]!.score;
+  const floor = Math.max(topScore * 0.55, topScore - 6);
+  const strong = hits.filter((hit) => hit.score >= floor && !exclusive(hit.action));
+
+  // Prefer diverse intents among strong hits; keep top scores
+  const selected: DiscoveryHit[] = [];
+  const seenIntent = new Set<string>();
+  for (const hit of strong) {
+    if (selected.length >= maxActions) break;
+    const key = hit.action.intent || hit.action.id;
+    if (seenIntent.has(key) && selected.length > 0) continue;
+    seenIntent.add(key);
+    selected.push(hit);
+  }
+  if (selected.length === 0) {
+    const fallback = hits.find((hit) => !exclusive(hit.action)) ?? hits[0]!;
+    selected.push(fallback);
+  }
+
+  const notes: string[] = [
+    "Agent는 Hub Registry Manifest만 사용합니다. Studio 소스 코드를 실행하지 않습니다.",
+  ];
+  const schemaWarnings: string[] = [];
+  const nodes: CompositionNode[] = [];
+
+  // First wave: independent data fetchers in parallel group 0
+  // Second wave: analysis/report that soft-depends on prior outputs
+  const fetchers = selected.filter(
+    (hit) =>
+      !/analy|report|write_xlsx|office/i.test(hit.action.intent) &&
+      !hit.action.steps.some((step) => step.type === "write_xlsx" && hit.action.steps.length === 1),
+  );
+  const writers = selected.filter((hit) => !fetchers.includes(hit));
+
+  const wave0 = fetchers.length > 0 ? fetchers : selected.slice(0, 1);
+  const wave1 = writers.filter((hit) => !wave0.includes(hit));
+
+  for (const hit of wave0) {
+    nodes.push({
+      actionId: hit.action.id,
+      name: hit.action.name,
+      reason: `discover score ${hit.score} (${hit.reasons.slice(0, 3).join(", ") || "match"})`,
+      dependsOn: [],
+      parallelGroup: 0,
+    });
+  }
+
+  for (const hit of wave1) {
+    const dependsOn: string[] = [];
+    for (const prior of wave0) {
+      const match = schemasCompatible(prior.action, hit.action);
+      if (match.ok) dependsOn.push(prior.action.id);
+      else schemaWarnings.push(`${prior.action.id}→${hit.action.id}: ${match.detail}`);
+    }
+    nodes.push({
+      actionId: hit.action.id,
+      name: hit.action.name,
+      reason: `compose after ${dependsOn.join(",") || "independent"} · score ${hit.score}`,
+      dependsOn,
+      parallelGroup: dependsOn.length ? 1 : 0,
+    });
+  }
+
+  // If everything landed in wave0 only, still emit plan
+  if (nodes.length === 0) {
+    const hit = selected[0]!;
+    nodes.push({
+      actionId: hit.action.id,
+      name: hit.action.name,
+      reason: `single Action · score ${hit.score}`,
+      dependsOn: [],
+      parallelGroup: 0,
+    });
+  }
+
+  notes.push(
+    `plan ${nodes.length} Action(s) · parallel groups ${[...new Set(nodes.map((node) => node.parallelGroup))].join(",")}`,
+  );
+  return { nodes, notes, schemaWarnings };
+}
+
+export function shapeInputForAction(
+  action: ActionManifest,
+  utterance: string,
+  priorOutputs: Record<string, Record<string, unknown>>,
+): { input: Record<string, unknown>; note: string } {
+  // Prefer chaining prior outputs when keys match
+  const input: Record<string, unknown> = {};
+  const required = action.inputSchema.required ?? Object.keys(action.inputSchema.properties ?? {});
+  for (const key of required) {
+    for (const output of Object.values(priorOutputs)) {
+      if (key in output && input[key] === undefined) input[key] = output[key];
+    }
+  }
+
+  if (action.inputSchema.properties.confirmation?.type === "boolean" && typeof input.confirmation !== "boolean") {
+    input.confirmation = false;
+    return {
+      input,
+      note: `Hub Action ${action.id} · confirmation=false (확인 전 · OS 명령은 Runtime만)`,
+    };
+  }
+
+  if (action.steps.some((step) => step.type === "stock_brief") && action.inputSchema.properties.companies) {
+    const companies = Array.isArray(input.companies)
+      ? (input.companies as string[])
+      : parseCompanyNames(utterance);
+    input.companies = companies;
+    input.market = typeof input.market === "string" ? input.market : "KRX";
+    input.requested_fields = Array.isArray(input.requested_fields)
+      ? input.requested_fields
+      : ["price", "symbol", "asOf", "source"];
+    input.output_format = typeof input.output_format === "string" ? input.output_format : "xlsx";
+    return {
+      input,
+      note: `Hub Action ${action.id} · companies=${companies.join(",") || "(none)"}`,
+    };
+  }
+
+  if (action.intent === "price_compare_xlsx" || action.id === "commerce.price-compare") {
+    if (typeof input.query !== "string") {
+      const named = ["이어폰", "키보드", "갤럭시"].find((item) => utterance.includes(item));
+      input.query = named ?? "이어폰";
+      return {
+        input,
+        note: named
+          ? `Hub Action ${action.id} · query=${named}`
+          : `Hub Action ${action.id} · 상품명 없어 샘플 query=이어폰`,
+      };
+    }
+    return { input, note: `Hub Action ${action.id} · query=${String(input.query)}` };
+  }
+
+  // Generic Hub extensibility: fill missing required strings from NL (no Action-id branches).
+  for (const key of required) {
+    const spec = action.inputSchema.properties[key];
+    if (spec?.type === "string" && (input[key] === undefined || input[key] === "")) {
+      input[key] = utterance;
+    }
+  }
+
+  if (action.inputSchema.properties.sector && typeof input.sector !== "string") {
+    input.sector =
+      utterance.includes("반도체") || utterance.toLowerCase().includes("semiconductor") ? "반도체" : "반도체";
+    return {
+      input,
+      note: `Hub Action ${action.id} · sector=${String(input.sector)} (fixture unless live approved)`,
+    };
+  }
+
+  return {
+    input,
+    note: `Hub Action ${action.id} · fields=${Object.keys(input).join(",") || "(none)"}`,
+  };
+}

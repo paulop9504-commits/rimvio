@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { ArrowUp } from "lucide-react";
 import { useAgentHomeThemeContext } from "@/components/agent/agent-home-theme-context";
+import { MainAgentModelPicker } from "@/components/main-agent/main-agent-model-picker";
 import { AGENT_HOME_ACTION_PILLS } from "@/lib/agent/agent-home-services";
 import { copy } from "@/lib/copy/human-ko";
 import type { AgentHomeModeId } from "@/lib/agent/agent-home-tokens";
@@ -77,6 +78,9 @@ export function AgentHomeDashboard({ onSubmit, initialDraft = "" }: AgentHomeDas
             >
               <ArrowUp className="size-4" aria-hidden />
             </button>
+          </div>
+          <div className="mt-2 flex items-center border-t border-black/[0.06] pt-2">
+            <MainAgentModelPicker variant="light" className="min-w-0 shrink" />
           </div>
         </div>
 

@@ -11,6 +11,7 @@ import {
 } from "@/lib/platform-sdk/capability-index";
 import { synthesizeMarketsDeclaration, createDefaultMarketDeployment } from "@/lib/platform-sdk/markets";
 import type { PlatformMarketCode } from "@/lib/platform-sdk/types";
+import { runHubAgent } from "@/lib/hub-bridge/agent-run";
 
 const MANIFEST_EVENT = "rimvio:platform-host-manifest";
 
@@ -39,6 +40,43 @@ export function mountPlatformHostApis(): RimvioPlatformHostApis {
     },
     capabilities: {
       async invoke(input) {
+        const indexHit = readCapabilityIndex().find(
+          (e) =>
+            e.capabilityId === input.capabilityId &&
+            e.platformId === input.platformId &&
+            e.releasePackageId,
+        );
+        const utterance = String(input.input?.utterance ?? "").trim();
+        if (indexHit?.releasePackageId && utterance) {
+          const run = await runHubAgent({
+            utterance,
+            releasePackageId: indexHit.releasePackageId,
+            domainId: input.platformId,
+          });
+          if (run.ok && run.result) {
+            return {
+              ok: true,
+              capabilityId: input.capabilityId,
+              platformId: input.platformId,
+              output: {
+                ...run.result,
+                releasePackageId: indexHit.releasePackageId,
+                certified: true,
+              },
+              prepareOnly: true as const,
+              runtimeId: "rimvio.hub-release",
+            };
+          }
+          return {
+            ok: false,
+            capabilityId: input.capabilityId,
+            platformId: input.platformId,
+            errorKo: run.errorKo ?? "Hub certified 실행 실패",
+            prepareOnly: true as const,
+            runtimeId: "rimvio.hub-release",
+          };
+        }
+
         const runtimeId = input.runtimeId ?? (input.input?.runtimeId as string | undefined);
         const forceFail =
           input.input?.forceFailRuntime === true &&

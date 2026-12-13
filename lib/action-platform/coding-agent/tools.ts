@@ -1,0 +1,713 @@
+import { guidelineIssues } from "@/lib/action-platform/guideline";
+import { executeAction } from "@/lib/action-platform/runtime";
+import { newId } from "@/lib/action-platform/store";
+import {
+  listProjectFiles,
+  writeProjectFile,
+  inspectProject,
+} from "@/lib/action-platform/studio";
+import { validateActionManifest } from "@/lib/action-platform/validate";
+import type { ActionManifest, ReleasePackage } from "@/lib/action-platform/types";
+import { writeJson, ensureDir, platformRoot, safeSegment } from "@/lib/action-platform/store";
+import path from "node:path";
+import { buildAgentContext, buildProjectIndex } from "@/lib/action-platform/coding-agent/context-builder";
+import type {
+  AgentTask,
+  AgentToolName,
+  ToolCallRecord,
+  ToolDefinition,
+  ToolResult,
+} from "@/lib/action-platform/coding-agent/types";
+import { appendEvent, saveTask } from "@/lib/action-platform/coding-agent/task-store";
+
+const ALLOWED_TERMINAL = new Set(["build", "test", "verify", "typecheck", "lint", "package"]);
+
+function notShipped(name: string): ToolResult {
+  return {
+    ok: false,
+    output: { shipped: false, tool: name },
+    message: `${name} is not shipped yet — do not treat as success.`,
+  };
+}
+
+async function readManifestFromProject(projectId: string): Promise<{
+  manifest: ActionManifest | null;
+  errors: string[];
+  handler: string;
+  files: Array<{ path: string; contents: string }>;
+}> {
+  const files = await listProjectFiles(projectId);
+  const actionFile = files.find((file) => file.path === "action.json");
+  const handler = files.find((file) => file.path === "handler.ts")?.contents ?? "";
+  if (!actionFile) return { manifest: null, errors: ["action.json이 없습니다."], handler, files };
+  try {
+    const parsed = validateActionManifest(JSON.parse(actionFile.contents) as unknown);
+    return parsed.ok
+      ? { manifest: parsed.manifest, errors: [], handler, files }
+      : { manifest: null, errors: parsed.errors, handler, files };
+  } catch {
+    return { manifest: null, errors: ["action.json 파싱 실패"], handler, files };
+  }
+}
+
+function trackFileWrite(task: AgentTask, rel: string, existed: boolean): void {
+  if (!existed && !task.createdFiles.includes(rel)) task.createdFiles.push(rel);
+  if (!task.modifiedFiles.includes(rel)) task.modifiedFiles.push(rel);
+}
+
+export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
+  const tools: ToolDefinition[] = [
+    {
+      name: "project.inspect",
+      description: "Summarize project tree and patterns",
+      shipped: true,
+      async execute(task) {
+        const index = await buildProjectIndex(task.projectId);
+        return {
+          ok: true,
+          output: index as unknown as Record<string, unknown>,
+          message: `Inspected ${index.files.length} files`,
+        };
+      },
+    },
+    {
+      name: "project.search",
+      description: "Search file paths and contents",
+      shipped: true,
+      async execute(task, input) {
+        const query = String(input.query ?? "").trim().toLowerCase();
+        if (!query) return { ok: false, output: {}, message: "query required" };
+        const files = await listProjectFiles(task.projectId);
+        const hits = files
+          .filter((file) => file.path.toLowerCase().includes(query) || file.contents.toLowerCase().includes(query))
+          .slice(0, 40)
+          .map((file) => ({ path: file.path, snippet: file.contents.slice(0, 120) }));
+        return { ok: true, output: { hits }, message: `${hits.length} hits` };
+      },
+    },
+    {
+      name: "project.read_file",
+      description: "Read one project file",
+      shipped: true,
+      async execute(task, input) {
+        const rel = String(input.path ?? "");
+        const files = await listProjectFiles(task.projectId);
+        const file = files.find((item) => item.path === rel);
+        if (!file) return { ok: false, output: {}, message: `missing ${rel}` };
+        await appendEvent(task.id, { type: "file_read", message: rel, data: { path: rel } });
+        return { ok: true, output: { path: rel, contents: file.contents }, message: `read ${rel}` };
+      },
+    },
+    {
+      name: "project.read_context",
+      description: "Build dynamic agent context",
+      shipped: true,
+      async execute(task) {
+        const context = await buildAgentContext(task);
+        return {
+          ok: true,
+          output: {
+            summary: context.summary,
+            index: context.index,
+            relatedPaths: context.relatedFiles.map((file) => file.path),
+          },
+          message: context.summary,
+        };
+      },
+    },
+    {
+      name: "file.create",
+      description: "Create or overwrite a file in the project sandbox",
+      shipped: true,
+      async execute(task, input) {
+        const rel = String(input.path ?? "");
+        const contents = String(input.contents ?? "");
+        if (!rel) return { ok: false, output: {}, message: "path required" };
+        const before = await listProjectFiles(task.projectId);
+        const existed = before.some((file) => file.path === rel);
+        await writeProjectFile(task.projectId, rel, contents);
+        trackFileWrite(task, rel, existed);
+        await appendEvent(task.id, {
+          type: "file_written",
+          message: existed ? `updated ${rel}` : `created ${rel}`,
+          data: { path: rel, created: !existed },
+        });
+        return { ok: true, output: { path: rel, created: !existed }, message: `wrote ${rel}` };
+      },
+    },
+    {
+      name: "file.patch",
+      description: "Replace exact substring in a file",
+      shipped: true,
+      async execute(task, input) {
+        const rel = String(input.path ?? "");
+        const find = String(input.find ?? "");
+        const replace = String(input.replace ?? "");
+        const files = await listProjectFiles(task.projectId);
+        const file = files.find((item) => item.path === rel);
+        if (!file) return { ok: false, output: {}, message: `missing ${rel}` };
+        if (!find || !file.contents.includes(find)) {
+          return { ok: false, output: { path: rel }, message: "find string not present" };
+        }
+        const next = file.contents.replace(find, replace);
+        await writeProjectFile(task.projectId, rel, next);
+        trackFileWrite(task, rel, true);
+        await appendEvent(task.id, { type: "file_written", message: `patched ${rel}`, data: { path: rel } });
+        return { ok: true, output: { path: rel }, message: `patched ${rel}` };
+      },
+    },
+    {
+      name: "file.rename",
+      description: "Rename file inside sandbox",
+      shipped: true,
+      async execute(task, input) {
+        const from = String(input.from ?? "");
+        const to = String(input.to ?? "");
+        const files = await listProjectFiles(task.projectId);
+        const file = files.find((item) => item.path === from);
+        if (!file) return { ok: false, output: {}, message: `missing ${from}` };
+        await writeProjectFile(task.projectId, to, file.contents);
+        await writeProjectFile(task.projectId, from, "");
+        trackFileWrite(task, to, false);
+        trackFileWrite(task, from, true);
+        return { ok: true, output: { from, to }, message: `renamed ${from} → ${to}` };
+      },
+    },
+    {
+      name: "file.delete",
+      description: "Delete requires approval",
+      shipped: true,
+      async execute(task, input) {
+        const approved = input.approved === true;
+        if (!approved) {
+          const approval = {
+            id: newId("apr"),
+            kind: "delete_file" as const,
+            message: `Delete ${String(input.path ?? "")}?`,
+            status: "pending" as const,
+            createdAt: new Date().toISOString(),
+          };
+          task.approvalRequests.push(approval);
+          task.status = "waiting_approval";
+          await saveTask(task);
+          await appendEvent(task.id, {
+            type: "approval_required",
+            message: approval.message,
+            data: { approvalId: approval.id },
+          });
+          return { ok: false, output: { approvalId: approval.id }, message: "approval required" };
+        }
+        return notShipped("file.delete(approved)");
+      },
+    },
+    {
+      name: "code.apply_diff",
+      description: "Apply unified-ish find/replace batch",
+      shipped: true,
+      async execute(task, input) {
+        const patches = Array.isArray(input.patches) ? (input.patches as Array<{ path: string; find: string; replace: string }>) : [];
+        const applied: string[] = [];
+        for (const patch of patches) {
+          const result = await createToolRegistry().get("file.patch")!.execute(task, patch);
+          if (result.ok) applied.push(patch.path);
+        }
+        return { ok: applied.length > 0, output: { applied }, message: `applied ${applied.length}` };
+      },
+    },
+    {
+      name: "code.inspect_diff",
+      description: "List modified files vs checkpoint or empty baseline",
+      shipped: true,
+      async execute(task) {
+        const files = await listProjectFiles(task.projectId);
+        const changed = files.filter((file) => task.modifiedFiles.includes(file.path) || task.createdFiles.includes(file.path));
+        return {
+          ok: true,
+          output: {
+            modifiedFiles: task.modifiedFiles,
+            createdFiles: task.createdFiles,
+            previews: changed.map((file) => ({ path: file.path, preview: file.contents.slice(0, 200) })),
+          },
+          message: `${changed.length} changed files`,
+        };
+      },
+    },
+    {
+      name: "terminal.run",
+      description: "Run allowlisted sandbox command aliases",
+      shipped: true,
+      async execute(task, input) {
+        const command = String(input.command ?? "").trim().toLowerCase();
+        if (!ALLOWED_TERMINAL.has(command)) {
+          return {
+            ok: false,
+            output: { allowed: [...ALLOWED_TERMINAL] },
+            message: `command not allowlisted: ${command}`,
+          };
+        }
+        if (command === "test" || command === "verify") {
+          return createToolRegistry().get("test.run")!.execute(task, {});
+        }
+        if (command === "build" || command === "typecheck" || command === "lint" || command === "package") {
+          const loaded = await readManifestFromProject(task.projectId);
+          if (!loaded.manifest) {
+            return { ok: false, output: { errors: loaded.errors }, message: loaded.errors.join("; ") };
+          }
+          return {
+            ok: true,
+            output: { command, status: "ok", note: "declarative Action package — no host npm invoked" },
+            message: `${command} ok (manifest present)`,
+          };
+        }
+        return { ok: false, output: {}, message: "unhandled" };
+      },
+    },
+    {
+      name: "build.run",
+      description: "Validate Action package structure",
+      shipped: true,
+      async execute(task) {
+        return createToolRegistry().get("terminal.run")!.execute(task, { command: "build" });
+      },
+    },
+    {
+      name: "typecheck.run",
+      description: "Validate action.json schema (TS host check not shipped for sandbox packages)",
+      shipped: true,
+      async execute(task) {
+        const loaded = await readManifestFromProject(task.projectId);
+        if (!loaded.manifest) {
+          return { ok: false, output: { errors: loaded.errors }, message: loaded.errors.join("; ") };
+        }
+        return {
+          ok: true,
+          output: { shipped: true, scope: "action-manifest-schema", note: "full tsc on generated tree not shipped" },
+          message: "manifest schema ok",
+        };
+      },
+    },
+    {
+      name: "lint.run",
+      description: "Guideline lint for Action packages",
+      shipped: true,
+      async execute(task) {
+        return createToolRegistry().get("guideline.check")!.execute(task, {});
+      },
+    },
+    {
+      name: "test.run",
+      description: "Guideline + fixture Action Runtime test",
+      shipped: true,
+      async execute(task) {
+        const result = await inspectProject(task.projectId);
+        task.testResults = {
+          guidelinePassed: result.guideline.passed,
+          issues: result.guideline.issues,
+          verified: result.execution?.verified ?? false,
+          executionId: result.execution?.id ?? null,
+          checks: result.execution?.checks ?? [],
+          logs: result.execution?.logs ?? [],
+        };
+        task.guideline = result.guideline;
+        if (result.execution) task.executionId = result.execution.id;
+        const ok = result.guideline.passed && result.execution?.verified === true;
+        return {
+          ok,
+          output: task.testResults,
+          message: ok ? "tests verified" : `tests failed: ${result.guideline.issues.join("; ") || "verification"}`,
+        };
+      },
+    },
+    {
+      name: "guideline.check",
+      description: "Rimvio Action Guideline",
+      shipped: true,
+      async execute(task) {
+        const loaded = await readManifestFromProject(task.projectId);
+        if (!loaded.manifest) {
+          task.guideline = { passed: false, issues: loaded.errors };
+          return { ok: false, output: { issues: loaded.errors }, message: loaded.errors.join("; ") };
+        }
+        const issues = guidelineIssues(loaded.manifest, loaded.handler);
+        task.guideline = { passed: issues.length === 0, issues };
+        return {
+          ok: issues.length === 0,
+          output: { issues },
+          message: issues.length === 0 ? "guideline pass" : issues.join("; "),
+        };
+      },
+    },
+    {
+      name: "action.verify",
+      description: "Execute Action in fixture Runtime and record verification",
+      shipped: true,
+      async execute(task) {
+        const loaded = await readManifestFromProject(task.projectId);
+        if (!loaded.manifest) {
+          return { ok: false, output: { errors: loaded.errors }, message: loaded.errors.join("; ") };
+        }
+        const execution = await executeAction(loaded.manifest, loaded.manifest.metadata.testInput, {
+          actorId: "coding-agent",
+          recordUsage: false,
+        });
+        task.executionId = execution.id;
+        task.verificationResults = {
+          verified: execution.verified,
+          status: execution.status,
+          checks: execution.checks,
+          dataMode: execution.dataMode,
+          output: execution.output,
+        };
+        return {
+          ok: execution.verified,
+          output: task.verificationResults,
+          message: execution.verified ? "verification passed" : "verification failed",
+        };
+      },
+    },
+    {
+      name: "sandbox.start",
+      description: "Mark sandbox session for project (fixture Runtime)",
+      shipped: true,
+      async execute(task) {
+        return {
+          ok: true,
+          output: { sandbox: "fixture-runtime", projectId: task.projectId },
+          message: "fixture sandbox ready",
+        };
+      },
+    },
+    {
+      name: "sandbox.stop",
+      description: "Clear sandbox session marker",
+      shipped: true,
+      async execute() {
+        return { ok: true, output: {}, message: "sandbox stopped" };
+      },
+    },
+    {
+      name: "sandbox.inspect",
+      description: "Inspect last verification",
+      shipped: true,
+      async execute(task) {
+        return {
+          ok: true,
+          output: {
+            executionId: task.executionId,
+            verification: task.verificationResults,
+            tests: task.testResults,
+          },
+          message: task.executionId ? `execution ${task.executionId}` : "no execution yet",
+        };
+      },
+    },
+    {
+      name: "release.prepare",
+      description: "Create Release Package only when verified",
+      shipped: true,
+      async execute(task) {
+        const loaded = await readManifestFromProject(task.projectId);
+        if (!loaded.manifest) return { ok: false, output: {}, message: loaded.errors.join("; ") };
+        if (!task.verificationResults || task.verificationResults.verified !== true) {
+          return { ok: false, output: {}, message: "cannot release without verification" };
+        }
+        const release: ReleasePackage = {
+          id: newId("rel"),
+          projectId: task.projectId,
+          actionId: loaded.manifest.id,
+          version: loaded.manifest.version,
+          createdAt: new Date().toISOString(),
+          verified: true,
+          files: loaded.files.map((file) => file.path),
+          guideline: task.guideline?.passed ? "pass" : "fail",
+          executionId: task.executionId,
+          readyToPublish: true,
+        };
+        const releaseDir = path.join(platformRoot(), "projects", safeSegment(task.projectId), "releases");
+        await ensureDir(releaseDir);
+        await writeJson(path.join(releaseDir, `${release.id}.json`), release);
+        task.releaseId = release.id;
+        return { ok: true, output: { releaseId: release.id }, message: `release ${release.id}` };
+      },
+    },
+    {
+      name: "browser.launch",
+      description: "Launch isolated Playwright browser",
+      shipped: true,
+      async execute(task) {
+        const { browserLaunch } = await import("@/lib/action-platform/browser/runtime");
+        const session = await browserLaunch(task.projectId, { headless: true });
+        task.browserSessionId = session.id;
+        return { ok: true, output: { sessionId: session.id }, message: `browser ${session.id}` };
+      },
+    },
+    {
+      name: "browser.open",
+      description: "Navigate browser to URL",
+      shipped: true,
+      async execute(task, input) {
+        const { browserOpen } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        if (!sessionId) return { ok: false, output: {}, message: "launch browser first" };
+        const result = await browserOpen(sessionId, String(input.url ?? ""));
+        return { ok: true, output: result as unknown as Record<string, unknown>, message: result.url };
+      },
+    },
+    {
+      name: "browser.navigate",
+      description: "Navigate to URL",
+      shipped: true,
+      async execute(task, input) {
+        return createToolRegistry().get("browser.open")!.execute(task, input);
+      },
+    },
+    {
+      name: "browser.inspect",
+      description: "Inspect page state",
+      shipped: true,
+      async execute(task, input) {
+        const { browserInspect } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        if (!sessionId) return { ok: false, output: {}, message: "no session" };
+        const result = await browserInspect(sessionId);
+        return { ok: true, output: result as unknown as Record<string, unknown>, message: result.title };
+      },
+    },
+    {
+      name: "browser.get_dom",
+      description: "Get page DOM HTML",
+      shipped: true,
+      async execute(task, input) {
+        const { browserGetDom } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        if (!sessionId) return { ok: false, output: {}, message: "no session" };
+        const result = await browserGetDom(sessionId, input.selector ? String(input.selector) : undefined);
+        return { ok: true, output: result, message: `dom ${result.html.length} chars` };
+      },
+    },
+    {
+      name: "browser.get_screenshot",
+      description: "Capture screenshot",
+      shipped: true,
+      async execute(task, input) {
+        const { browserGetScreenshot } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        if (!sessionId) return { ok: false, output: {}, message: "no session" };
+        const result = await browserGetScreenshot(sessionId);
+        return { ok: true, output: result, message: result.path };
+      },
+    },
+    {
+      name: "browser.get_console_errors",
+      description: "Collect console errors",
+      shipped: true,
+      async execute(task, input) {
+        const { browserGetConsoleErrors } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        if (!sessionId) return { ok: false, output: {}, message: "no session" };
+        const result = await browserGetConsoleErrors(sessionId);
+        return { ok: result.errors.length === 0, output: result, message: `${result.errors.length} console errors` };
+      },
+    },
+    {
+      name: "browser.get_network_errors",
+      description: "Collect network failures",
+      shipped: true,
+      async execute(task, input) {
+        const { browserGetNetworkErrors } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        if (!sessionId) return { ok: false, output: {}, message: "no session" };
+        const result = await browserGetNetworkErrors(sessionId);
+        return { ok: result.errors.length === 0, output: result, message: `${result.errors.length} network errors` };
+      },
+    },
+    {
+      name: "browser.click",
+      description: "Click selector",
+      shipped: true,
+      async execute(task, input) {
+        const { browserClick } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        await browserClick(sessionId, String(input.selector ?? ""));
+        return { ok: true, output: {}, message: `clicked ${String(input.selector ?? "")}` };
+      },
+    },
+    {
+      name: "browser.type",
+      description: "Type into selector",
+      shipped: true,
+      async execute(task, input) {
+        const { browserType } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        await browserType(sessionId, String(input.selector ?? ""), String(input.text ?? ""));
+        return { ok: true, output: {}, message: "typed" };
+      },
+    },
+    {
+      name: "browser.fill",
+      description: "Fill input",
+      shipped: true,
+      async execute(task, input) {
+        const { browserFill } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        await browserFill(sessionId, String(input.selector ?? ""), String(input.value ?? ""));
+        return { ok: true, output: {}, message: "filled" };
+      },
+    },
+    {
+      name: "browser.submit",
+      description: "Submit form",
+      shipped: true,
+      async execute(task, input) {
+        const { browserSubmit } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        await browserSubmit(sessionId, String(input.selector ?? "form"));
+        return { ok: true, output: {}, message: "submitted" };
+      },
+    },
+    {
+      name: "browser.reload",
+      description: "Reload page",
+      shipped: true,
+      async execute(task, input) {
+        const { browserReload } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        const result = await browserReload(sessionId);
+        return { ok: true, output: result, message: result.url };
+      },
+    },
+    {
+      name: "browser.set_viewport",
+      description: "Set viewport size",
+      shipped: true,
+      async execute(task, input) {
+        const { browserSetViewport } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        await browserSetViewport(sessionId, Number(input.width ?? 1280), Number(input.height ?? 720));
+        return { ok: true, output: {}, message: "viewport set" };
+      },
+    },
+    {
+      name: "browser.close",
+      description: "Close browser session",
+      shipped: true,
+      async execute(task, input) {
+        const { browserClose } = await import("@/lib/action-platform/browser/runtime");
+        const sessionId = String(input.sessionId ?? task.browserSessionId ?? "");
+        if (sessionId) await browserClose(sessionId);
+        task.browserSessionId = null;
+        return { ok: true, output: {}, message: "browser closed" };
+      },
+    },
+    {
+      name: "git.diff",
+      description: "Git diff",
+      shipped: false,
+      async execute() {
+        return notShipped("git.diff");
+      },
+    },
+    {
+      name: "git.rollback",
+      description: "Git rollback",
+      shipped: false,
+      async execute() {
+        return notShipped("git.rollback");
+      },
+    },
+    {
+      name: "task.update_plan",
+      description: "Update execution plan steps",
+      shipped: true,
+      async execute(task, input) {
+        const steps = Array.isArray(input.steps) ? input.steps : [];
+        task.executionPlan = steps.map((step, index) => {
+          const item = step as { id?: string; title?: string; status?: string; detail?: string };
+          return {
+            id: item.id ?? `step_${index + 1}`,
+            title: item.title ?? `Step ${index + 1}`,
+            status: (item.status as "pending") ?? "pending",
+            detail: item.detail,
+          };
+        });
+        await appendEvent(task.id, {
+          type: "plan_updated",
+          message: `plan → ${task.executionPlan.length} steps`,
+          data: { steps: task.executionPlan },
+        });
+        return { ok: true, output: { steps: task.executionPlan }, message: "plan updated" };
+      },
+    },
+    {
+      name: "task.ask_user",
+      description: "Pause for user input",
+      shipped: true,
+      async execute(task, input) {
+        task.status = "waiting_approval";
+        const approval = {
+          id: newId("apr"),
+          kind: "destructive" as const,
+          message: String(input.question ?? "Need user input"),
+          status: "pending" as const,
+          createdAt: new Date().toISOString(),
+        };
+        task.approvalRequests.push(approval);
+        await saveTask(task);
+        await appendEvent(task.id, {
+          type: "approval_required",
+          message: approval.message,
+          data: { approvalId: approval.id },
+        });
+        return { ok: true, output: { approvalId: approval.id }, message: "waiting for user" };
+      },
+    },
+  ];
+
+  return new Map(tools.map((tool) => [tool.name, tool]));
+}
+
+export async function executeTool(
+  task: AgentTask,
+  name: AgentToolName,
+  input: Record<string, unknown> = {},
+): Promise<ToolResult> {
+  const registry = createToolRegistry();
+  const tool = registry.get(name);
+  if (!tool) {
+    return { ok: false, output: {}, message: `unknown tool ${name}` };
+  }
+  const started = Date.now();
+  await appendEvent(task.id, {
+    type: "tool_started",
+    stage: task.stage,
+    message: name,
+    data: { input },
+  });
+  const result = await tool.execute(task, input);
+  const record: ToolCallRecord = {
+    id: newId("tool"),
+    name,
+    input,
+    output: result.output,
+    ok: result.ok,
+    at: new Date().toISOString(),
+    durationMs: Date.now() - started,
+  };
+  task.toolCalls.push(record);
+  await appendEvent(task.id, {
+    type: result.ok ? "tool_finished" : "tool_finished",
+    stage: task.stage,
+    message: `${name}: ${result.message}`,
+    data: { ok: result.ok, output: result.output, durationMs: record.durationMs },
+  });
+  await saveTask(task);
+  return result;
+}
+
+export function listToolCatalog(): Array<{ name: AgentToolName; description: string; shipped: boolean }> {
+  return [...createToolRegistry().values()].map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    shipped: tool.shipped,
+  }));
+}

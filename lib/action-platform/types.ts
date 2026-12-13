@@ -1,0 +1,296 @@
+/** Action Standard — every Hub action must satisfy this shape. */
+
+export type JsonSchema = {
+  type: "object";
+  required?: string[];
+  properties: Record<
+    string,
+    { type: "string" | "number" | "boolean" | "array" | "object"; description?: string }
+  >;
+};
+
+export type ActionStep =
+  | {
+      id: string;
+      type: "emit_table";
+      fixtureId: string;
+      title: string;
+    }
+  | {
+      id: string;
+      type: "write_xlsx";
+      from: string;
+      filename: string;
+    }
+  | {
+      id: string;
+      /** Fixed graceful Windows shutdown — delay is Manifest-owned, never user shell text. */
+      type: "windows_shutdown";
+      delaySeconds: number;
+    }
+  | {
+      id: string;
+      type: "stock_brief";
+      filename: string;
+    }
+  | {
+      id: string;
+      /** Execute a Runtime-registered handler for this Manifest's Action id. */
+      type: "invoke_registered";
+    };
+
+export type ActionPermission = {
+  id: string;
+  label: string;
+  scope: string;
+  risk: "low" | "medium" | "high" | "critical";
+  /** Destructive OS actions require explicit Agent confirm + Runtime approval. */
+  destructive?: boolean;
+  requiresConfirmation?: boolean;
+};
+
+export type VerificationRuleName =
+  | "file_exists"
+  | "output_schema"
+  | "min_rows"
+  | "columns"
+  | "lowest_price"
+  | "runtime_accepted"
+  | "live_quotes"
+  | "companies_covered";
+
+export type RuntimeAdapterKind = "fixture" | "api" | "browser" | "windows-local";
+
+export type ActionManifest = {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  category: string;
+  intent: string;
+  /** Hub Discovery tags (lowercase slugs). Used with local bag-hash embedding. */
+  tags: string[];
+  inputSchema: JsonSchema;
+  outputSchema: JsonSchema;
+  preconditions: string[];
+  steps: ActionStep[];
+  effects: string[];
+  permissions: ActionPermission[];
+  runtimeRequirements: {
+    adapter: RuntimeAdapterKind;
+    network: boolean;
+  };
+  verification: { rules: VerificationRuleName[] };
+  recovery: { strategy: string; maxAttempts: number };
+  evidence: { required: Array<"artifact_sha256" | "output_schema" | "data_mode" | "runtime_result"> };
+  dependencies: string[];
+  metadata: {
+    creatorId: string;
+    dataMode: "fixture" | "live";
+    fixtureReason?: string;
+    testInput: Record<string, unknown>;
+    minRows: number;
+    /** Extra Discovery synonyms (not required). Prefer `tags` for capability routing. */
+    discoverySynonyms?: string[];
+  };
+};
+
+export type Cell = string | number;
+
+export type TableData = {
+  title: string;
+  columns: string[];
+  rows: Cell[][];
+};
+
+export type CheckResult = {
+  rule: string;
+  passed: boolean;
+  detail: string;
+};
+
+/** Business outcome — distinct from "the Runtime process finished". */
+export type ExecutionOutcome = "succeeded" | "partial" | "failed";
+
+export type EvidenceRecord = {
+  id: string;
+  executionId: string;
+  actionId: string;
+  actionVersion: string;
+  createdAt: string;
+  finishedAt: string;
+  runtime: { adapter: RuntimeAdapterKind; network: boolean };
+  dataMode: "fixture" | "live";
+  /** Redacted — secrets stripped. */
+  input: Record<string, unknown>;
+  /** Redacted — secrets stripped. */
+  output: Record<string, unknown>;
+  checks: CheckResult[];
+  verified: boolean;
+  outcome: ExecutionOutcome;
+  failureReason: string | null;
+  retried: boolean;
+  recoveryAttempts: Array<{ attempt: number; reason: string }>;
+  artifactSha256: string | null;
+};
+
+export type ExecutionRecord = {
+  id: string;
+  actionId: string;
+  actionVersion: string;
+  /** Process-level: succeeded only when verified; partial when ran but checks incomplete. */
+  status: "succeeded" | "partial" | "failed";
+  outcome: ExecutionOutcome;
+  verified: boolean;
+  dataMode: "fixture" | "live";
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  logs: string[];
+  checks: CheckResult[];
+  recoveryAttempts: Array<{ attempt: number; reason: string }>;
+  evidenceId: string | null;
+  artifactFileName: string | null;
+  createdAt: string;
+  finishedAt: string;
+  creatorId: string;
+  runtimeAdapter: RuntimeAdapterKind;
+  failureReason: string | null;
+  idempotencyKey: string | null;
+};
+
+export type PhaseStatus = "done" | "failed" | "skipped";
+
+export type Phase = {
+  id: string;
+  label: string;
+  status: PhaseStatus;
+  detail: string;
+};
+
+export type ProductAgentRun = {
+  id: string;
+  utterance: string;
+  status: "succeeded" | "failed";
+  dataMode: "fixture" | "live" | "mixed" | "none";
+  phases: Phase[];
+  plan: Array<{ actionId: string; name: string; reason: string }>;
+  executions: Array<{
+    id: string;
+    actionId: string;
+    status: "succeeded" | "partial" | "failed";
+    outcome: ExecutionOutcome;
+    verified: boolean;
+    dataMode: "fixture" | "live";
+    output: Record<string, unknown>;
+    checks: CheckResult[];
+    evidenceId: string | null;
+    failureReason: string | null;
+  }>;
+  artifacts: Array<{ executionId: string; fileName: string; href: string }>;
+  evidenceIds: string[];
+  /** Verified Data Pool citations — never LLM-invented numerics. */
+  dataPool?: {
+    entityId: string | null;
+    facts: Array<{
+      factId: string;
+      metricId: string;
+      value: number;
+      unit: string;
+      period: string | null;
+      version: string;
+      sourceId: string;
+    }>;
+    derived: Array<{
+      id: string;
+      metricId: string;
+      value: number;
+      unit: string;
+      formula: string;
+      inputVersions: string[];
+    }>;
+    missing: string[];
+  };
+  /** Formula Pool v1.0 multi-resource compose (Data + Formula → artifact + evidence). */
+  resourceCompose?: {
+    composeId: string;
+    formulaEvidenceIds: string[];
+    artifactPath?: string;
+  };
+  /** Ontology-aware plan (traverse → discover → verify) — not LLM essay. */
+  ontologyPlan?: {
+    planId: string;
+    ontologyId: string;
+    ontologyVersion: string;
+    traverse: { entityIds: string[]; relationIds: string[] };
+    evidenceId: string;
+    missing: string[];
+    projection: {
+      causes: string[];
+      impactedEntities: string[];
+      dueRisk: string | null;
+      recommendedActions: string[];
+    };
+  };
+  /** Published product/service — recommend/inquire only, never invoke. */
+  unifiedDiscover?: {
+    hits: Array<{
+      resourceId: string;
+      title: string;
+      resourceType: string;
+      consumeMode: string;
+      version: string;
+    }>;
+    note: string;
+  };
+  message: string;
+};
+
+export type FileChange = {
+  path: string;
+  before: string | null;
+  after: string;
+};
+
+export type CodingAgentResult = {
+  projectId: string;
+  status: "ready" | "needs_fix";
+  phases: Phase[];
+  changes: FileChange[];
+  guideline: { passed: boolean; issues: string[] };
+  execution: ExecutionRecord | null;
+  releaseId: string | null;
+  message: string;
+};
+
+export type UsageRecord = {
+  id: string;
+  actionId: string;
+  version: string;
+  actorId: string;
+  creatorId: string;
+  verified: boolean;
+  units: number;
+  at: string;
+};
+
+export type StudioProject = {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  publishedActionId: string | null;
+  publishedVersion: string | null;
+};
+
+export type ReleasePackage = {
+  id: string;
+  projectId: string;
+  actionId: string;
+  version: string;
+  createdAt: string;
+  verified: boolean;
+  files: string[];
+  guideline: "pass" | "fail";
+  executionId: string | null;
+  readyToPublish: boolean;
+};

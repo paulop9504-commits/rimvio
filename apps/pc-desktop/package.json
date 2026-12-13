@@ -1,13 +1,14 @@
 {
   "name": "rimvio-pc",
-  "productName": "Rimvio PC",
-  "version": "0.1.8",
+  "productName": "Rimvio",
+  "version": "0.2.0",
   "private": true,
-  "description": "Rimvio PC — connect this computer to Rimvio",
+  "description": "Rimvio Desktop — SaaS Studio + local PC Agent (hybrid)",
   "author": "Rimvio",
   "main": "src/main.cjs",
   "scripts": {
     "start": "electron .",
+    "start:studio": "node scripts/start-studio.mjs",
     "bundle-agent": "npx esbuild ../local-agent/src/desktop-main.ts --bundle --platform=node --format=cjs --outfile=resources/agent.cjs --external:playwright",
     "dist": "npm run bundle-agent && electron-builder --win nsis --publish never"
   },
@@ -19,8 +20,8 @@
     "electron-builder": "^26.0.12"
   },
   "build": {
-    "appId": "com.rimvio.pc",
-    "productName": "Rimvio PC",
+    "appId": "com.rimvio.desktop",
+    "productName": "Rimvio",
     "directories": {
       "output": "dist"
     },
@@ -56,7 +57,7 @@
       "runAfterFinish": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Rimvio PC"
+      "shortcutName": "Rimvio"
     }
   }
 }

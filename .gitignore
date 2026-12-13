@@ -73,9 +73,13 @@ capacitor.config.local.ts
 .cursor/rimvio-seed-learning-aggregate.json
 .cursor/rimvio-live-turns.jsonl
 data/seed-learning-aggregate.json
+data/action-platform/
 
 # public mirror staging (scripts/push-public-github.ps1)
 .public-staging/
+
+# Team monorepo checkout. Own git remote (agent-hub). Do not commit into this app repo.
+/rimvio-agent-and-hub/
 
 supabase/.temp/
 apps/pc-desktop/dist/

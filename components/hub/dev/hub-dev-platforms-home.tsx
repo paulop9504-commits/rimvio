@@ -33,18 +33,6 @@ export function HubDevPlatformsHome() {
 
   return (
     <div className="min-h-dvh bg-[#f4f5f7] text-[#111827]">
-      <header className="flex h-12 items-center justify-between border-b border-[#e5e7eb] bg-white px-6">
-        <Link href="/" className="text-[14px] font-bold text-[#111827]">
-          Rimvio
-        </Link>
-        <Link
-          href="/hub/create"
-          className="text-[12px] font-semibold text-violet-600 hover:underline"
-        >
-          Create Experience
-        </Link>
-      </header>
-
       <main className="mx-auto max-w-4xl px-6 py-12">
         <h1 className="text-[28px] font-bold tracking-tight text-[#111827]">My Experiences</h1>
         <p className="mt-2 text-[14px] text-[#6b7280]">

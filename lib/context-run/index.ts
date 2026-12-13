@@ -154,6 +154,7 @@ export {
   AGENT_PRODUCT_PIPELINE_STAGES,
   AGENT_PRODUCT_PIPELINE_STATUS_KO,
   beginAgentProductTurn,
+  enrichAgentProductTurnWithPlannerAssist,
   clearLastAgentProductTurnForTests,
   readLastAgentProductTurn,
 } from "@/lib/context-run/agent-product-pipeline";

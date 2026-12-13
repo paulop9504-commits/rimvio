@@ -15,6 +15,7 @@ import {
   type WorkspaceChatTurn,
 } from "@/lib/context-workspace/workspace-chat-store";
 import { applyGlobeWorkspaceAgentTurn } from "@/lib/context-run/apply-globe-workspace-agent-turn";
+import { MainAgentModelPicker } from "@/components/main-agent/main-agent-model-picker";
 import { prepareWorkspaceImageAgentTurn } from "@/lib/context-run/build-workspace-image-agent-utterance";
 import { resolveWorkspaceJobBoundary } from "@/lib/agent-policy/resolve-workspace-job-boundary";
 import { bumpSoftNextWorkGeneration } from "@/lib/workstream/offer-soft-next-work-after-act";
@@ -204,6 +205,7 @@ export function WorkspaceCursorDock({
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const collapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const runModelIdRef = useRef<string | null>(null);
   const placeholder = resolveRimvioCommandPlaceholder("workspace");
   const eventId = contextEventId.trim();
 
@@ -411,6 +413,7 @@ export function WorkspaceCursorDock({
         const result = await applyGlobeWorkspaceAgentTurn({
           utterance: text,
           explicitContextEventId: eventId,
+          mainAgentModelId: runModelIdRef.current,
         });
         setSoftChips(result.softChips ?? []);
         completeAgentExecutionStep("turn-apply");
@@ -540,6 +543,11 @@ export function WorkspaceCursorDock({
       >
         <Plus className="h-4 w-4" strokeWidth={2.25} />
       </button>
+      <MainAgentModelPicker
+        onActiveModelChange={(model) => {
+          runModelIdRef.current = model.id;
+        }}
+      />
       <input
         type="text"
         value={value}
@@ -555,7 +563,7 @@ export function WorkspaceCursorDock({
         disabled={busy || !value.trim()}
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-40"
         style={{ background: GLOBE_TOSS_THEME.blue }}
-        aria-label="보내기"
+        aria-label={busy ? "실행 중" : "Run"}
       >
         <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
       </button>
@@ -590,6 +598,11 @@ export function WorkspaceCursorDock({
           >
             <Plus className="h-5 w-5" strokeWidth={2.25} />
           </button>
+          <MainAgentModelPicker
+            onActiveModelChange={(model) => {
+              runModelIdRef.current = model.id;
+            }}
+          />
           <input
             type="text"
             value={value}
@@ -605,7 +618,7 @@ export function WorkspaceCursorDock({
             disabled={busy || !value.trim()}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-40"
             style={{ background: GLOBE_TOSS_THEME.blue }}
-            aria-label="보내기"
+            aria-label={busy ? "실행 중" : "Run"}
           >
             <ArrowUp className="h-4 w-4" strokeWidth={2.5} />
           </button>

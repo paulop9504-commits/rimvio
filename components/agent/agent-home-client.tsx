@@ -4,22 +4,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AgentHomeTopbar } from "@/components/agent/agent-home-topbar";
 import { AgentHomeDashboard } from "@/components/agent/agent-home-dashboard";
+import { AgentHomeInspector } from "@/components/agent/agent-home-inspector";
 import { AgentHomeSidebar } from "@/components/agent/agent-home-sidebar";
 import { AgentHomeThemeProvider, useAgentHomeThemeContext } from "@/components/agent/agent-home-theme-context";
 import { ContextWorkspaceShell } from "@/components/context-workspace/context-workspace-shell";
+import { WorkspaceIntentSummary } from "@/components/platform-workspace";
 import { GlobeChatScreen } from "@/components/globe/chat/globe-chat-screen";
 import {
+  readContextWorkspace,
   readContextWorkspaceExpanded,
   subscribeContextWorkspaceUpdated,
   writeContextWorkspaceExpanded,
 } from "@/lib/context-workspace/workspace-store";
 import { subscribeContextWorkspaceExpand } from "@/lib/context-workspace/workspace-expand-bridge";
+import { buildWorkspaceIntentChips } from "@/lib/platform-workspace";
+import { readLodgingBookingSlots } from "@/lib/globe/context-hub/lodging-booking-slots";
+import { findLifeEventCandidate } from "@/lib/life-read-model";
 import { GlobeSettingsSheet } from "@/components/globe/globe-settings-sheet";
 import { GlobeHomeClient } from "@/components/globe/globe-home-client";
 import { AppShell } from "@/components/app-shell";
 import type { GlobeContextIngestBarHandle } from "@/components/globe/globe-context-ingest-bar";
 import { copy } from "@/lib/copy/human-ko";
-import { findLifeEventCandidate } from "@/lib/life-read-model";
 import {
   ensureGlobeChatGraphId,
   readGlobeChatGraphId,
@@ -52,6 +57,7 @@ function AgentHomeMain() {
   const [composerSeed, setComposerSeed] = useState("");
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [wideLayout, setWideLayout] = useState(false);
+  const [workspaceTick, setWorkspaceTick] = useState(0);
   const ingestRef = useRef<GlobeContextIngestBarHandle | null>(null);
 
   const contextEventId = recallEventId;
@@ -166,7 +172,7 @@ function AgentHomeMain() {
   }, [recallEventId]);
 
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px)");
+    const mq = window.matchMedia("(min-width: 1024px)");
     const sync = () => setWideLayout(mq.matches);
     sync();
     mq.addEventListener("change", sync);
@@ -182,6 +188,7 @@ function AgentHomeMain() {
     const unsubUpdate = subscribeContextWorkspaceUpdated((eventId) => {
       if (eventId === contextEventId) {
         setWorkspaceOpen(readContextWorkspaceExpanded(eventId));
+        setWorkspaceTick((v) => v + 1);
       }
     });
     if (contextEventId) {
@@ -193,7 +200,21 @@ function AgentHomeMain() {
     };
   }, [contextEventId, handleSelectEvent]);
 
-  const splitWorkspace = view === "chat" && workspaceOpen && wideLayout;
+  const platformSession = view === "chat" && workspaceOpen && wideLayout;
+
+  const intentChips = useMemo(() => {
+    void workspaceTick;
+    if (!contextEventId) return [];
+    const ws = readContextWorkspace(contextEventId);
+    if (!ws || ws.status === "closed") return [];
+    const event = findLifeEventCandidate(contextEventId);
+    const guestCount = event ? readLodgingBookingSlots(event)?.guestCount ?? null : null;
+    return buildWorkspaceIntentChips(ws, { guestCount });
+  }, [contextEventId, workspaceTick]);
+
+  const handleIntentChipAction = useCallback((utterance: string) => {
+    void ingestRef.current?.submitComposerText(utterance);
+  }, []);
 
   const chatScreen = (
     <GlobeChatScreen
@@ -229,7 +250,7 @@ function AgentHomeMain() {
         className={cn("flex h-full min-h-0 w-full min-w-0 flex-1", tokens.root)}
         data-surface="agent-home"
         data-agent-home-theme={theme}
-        data-workspace-split={splitWorkspace ? "true" : "false"}
+        data-workspace-split={platformSession ? "true" : "false"}
       >
         <AgentHomeSidebar
           activeEventId={contextEventId}
@@ -259,16 +280,21 @@ function AgentHomeMain() {
                 activeEventId={contextEventId}
                 onOpenSettings={() => setSettingsOpen(true)}
               />
-            ) : splitWorkspace ? (
+            ) : platformSession ? (
               <>
-                <div className="flex min-h-0 w-[min(42%,440px)] min-w-[260px] shrink-0 flex-col border-r border-black/[0.06]">
-                  {chatScreen}
+                <div className="flex min-h-0 w-[min(38%,400px)] min-w-[280px] shrink-0 flex-col border-r border-black/[0.06]">
+                  <WorkspaceIntentSummary
+                    chips={intentChips}
+                    onChipAction={handleIntentChipAction}
+                  />
+                  <div className="min-h-0 flex-1">{chatScreen}</div>
                 </div>
                 <div className="min-h-0 min-w-0 flex-1">
                   <ContextWorkspaceShell
                     contextEventId={contextEventId}
                     projectTitleKo={activeEvent?.title?.trim() || null}
-                    layout="pane"
+                    layout="platform"
+                    onIntentChipAction={handleIntentChipAction}
                   />
                 </div>
               </>
@@ -278,11 +304,14 @@ function AgentHomeMain() {
           </div>
         </div>
 
-        {splitWorkspace ? null : (
+        <AgentHomeInspector activeEventId={contextEventId} />
+
+        {platformSession ? null : (
           <ContextWorkspaceShell
             contextEventId={contextEventId}
             projectTitleKo={activeEvent?.title?.trim() || null}
             layout="overlay"
+            onIntentChipAction={handleIntentChipAction}
           />
         )}
       </div>
@@ -292,7 +321,7 @@ function AgentHomeMain() {
   );
 }
 
-/** Home route — agent-first 2D UI; `?surface=globe` keeps legacy 3D globe. */
+/** Home — 에이전트 + Hub 공존 (`/` Agent · `/hub` Hub); `?surface=globe` 지구. */
 export function AgentHomeRoute() {
   const searchParams = useSearchParams();
   const isLegacyGlobe = searchParams.get("surface") === "globe";

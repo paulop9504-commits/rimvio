@@ -48,6 +48,8 @@ export type CapabilityIndexEntry = {
   readonly inputSchemaVersion?: number;
   readonly outputSchemaVersion?: number;
   readonly schemaFamily?: string;
+  /** Certified Hub release bundle — Test Lab → Publish pipeline */
+  readonly releasePackageId?: string;
 };
 
 export type CapabilityIndexPublishResult = {

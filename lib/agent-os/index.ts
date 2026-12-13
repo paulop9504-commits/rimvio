@@ -26,6 +26,15 @@ export {
 } from "@/lib/agent-os/main-agent-context";
 
 export {
+  resolveMainAgentModel,
+  isMainAgentLlmConfigured,
+  readMainAgentLlmAvailability,
+  classifyAgentSurface,
+  callMainAgentLlmJson,
+  runMainAgentPlannerAssist,
+} from "@/lib/main-agent";
+
+export {
   type HubAgentContext,
   buildHubAgentContext,
 } from "@/lib/agent-os/hub-agent-context";

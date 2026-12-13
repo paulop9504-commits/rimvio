@@ -66,6 +66,7 @@ export function HubLoopBuilder(props: HubLoopBuilderProps) {
   const [highlightEdgeKeys, setHighlightEdgeKeys] = useState<readonly string[]>([]);
   const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
   const [showTestPanel, setShowTestPanel] = useState(false);
+  const [fitViewSignal, setFitViewSignal] = useState(0);
 
   const historyRef = useRef<LoopDefinition[]>([]);
   const historyIndexRef = useRef(-1);
@@ -254,6 +255,11 @@ export function HubLoopBuilder(props: HubLoopBuilderProps) {
   const handleAutoLayout = () => {
     if (!loop) return;
     persist(autoLayoutLoop(loop));
+    setFitViewSignal((n) => n + 1);
+  };
+
+  const handleFitView = () => {
+    setFitViewSignal((n) => n + 1);
   };
 
   const handlePatchNode = (patch: Partial<LoopNode["config"]> & { label?: string; kind?: LoopNodeKind }) => {
@@ -361,6 +367,7 @@ export function HubLoopBuilder(props: HubLoopBuilderProps) {
         mode={mode}
         onModeChange={setMode}
         onAutoLayout={handleAutoLayout}
+        onFitView={handleFitView}
         onTest={() => void handleTest()}
         onSave={() => persist(loop, false)}
         onPublish={() => props.onAskOperator?.(`${loop.name} Loop를 Publish 준비해줘`)}
@@ -415,6 +422,7 @@ export function HubLoopBuilder(props: HubLoopBuilderProps) {
                 highlightEdgeKeys={highlightEdgeKeys}
                 testStatusByNodeId={testStatusByNodeId}
                 runningNodeId={runningNodeId}
+                fitViewSignal={fitViewSignal}
               />
             </div>
             <aside className="flex w-[288px] shrink-0 flex-col border-l border-[#e5e7eb] bg-white p-2.5">
@@ -527,6 +535,7 @@ function LoopTopBar({
   mode,
   onModeChange,
   onAutoLayout,
+  onFitView,
   onTest,
   onSave,
   onPublish,
@@ -537,6 +546,7 @@ function LoopTopBar({
   mode: LoopBuilderMode;
   onModeChange: (m: LoopBuilderMode) => void;
   onAutoLayout: () => void;
+  onFitView?: () => void;
   onTest: () => void;
   onSave: () => void;
   onPublish: () => void;
@@ -564,6 +574,15 @@ function LoopTopBar({
         >
           <LayoutGrid className="size-3" /> Auto Layout
         </button>
+        {onFitView ? (
+          <button
+            type="button"
+            onClick={onFitView}
+            className="rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-1 text-[9px] font-semibold text-[#374151] hover:bg-[#f9fafb]"
+          >
+            Fit
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={onTest}

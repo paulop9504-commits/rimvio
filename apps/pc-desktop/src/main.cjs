@@ -1,20 +1,39 @@
-const { app, Tray, Menu, nativeImage, shell, BrowserWindow, ipcMain } = require("electron");
+const { app, Tray, Menu, nativeImage, shell, BrowserWindow, ipcMain, dialog } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
+const os = require("node:os");
 
 const HEALTH = "http://127.0.0.1:38472/health";
 const WORK = "http://127.0.0.1:38472/work";
 
 let tray = null;
 let mainWindow = null;
+let studioWindow = null;
 let agentChild = null;
 let quitting = false;
 let lastHealth = null;
 let updateLabel = "";
 let updateReady = false;
 let autoUpdater = null;
+
+function desktopMode() {
+  const mode = String(process.env.RIMVIO_DESKTOP_MODE || "companion").toLowerCase();
+  return mode === "studio" ? "studio" : "companion";
+}
+
+function studioUrl() {
+  return (
+    process.env.RIMVIO_DESKTOP_URL ||
+    process.env.RIMVIO_STUDIO_URL ||
+    "http://127.0.0.1:3000/platform/studio"
+  );
+}
+
+function isOnlineGuess() {
+  return process.env.RIMVIO_FORCE_OFFLINE !== "1";
+}
 
 try {
   autoUpdater = require("electron-updater").autoUpdater;
@@ -143,26 +162,21 @@ function pollHealth(onUpdate) {
   void fetchJson(HEALTH).then((body) => onUpdate(body));
 }
 
-function showMainWindow() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.show();
-    mainWindow.focus();
-    return;
-  }
-  mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 760,
+function windowPrefs(title, backgroundColor) {
+  return {
+    width: 1280,
+    height: 840,
     minWidth: 880,
     minHeight: 620,
-    backgroundColor: "#dfe6ee",
+    backgroundColor,
     icon: appIconPath(),
     show: false,
     autoHideMenuBar: true,
-    title: "Rimvio PC",
+    title,
     titleBarStyle: "hidden",
     titleBarOverlay: {
       color: "#00000000",
-      symbolColor: "#3f3f46",
+      symbolColor: backgroundColor === "#0e0e11" ? "#a1a1aa" : "#3f3f46",
       height: 40,
     },
     webPreferences: {
@@ -171,7 +185,16 @@ function showMainWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
-  });
+  };
+}
+
+function showMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    mainWindow.focus();
+    return;
+  }
+  mainWindow = new BrowserWindow(windowPrefs("Rimvio PC", "#dfe6ee"));
   mainWindow.once("ready-to-show", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
@@ -186,6 +209,56 @@ function showMainWindow() {
   void mainWindow.loadFile(path.join(__dirname, "ui", "shell.html"));
 }
 
+function showStudioWindow() {
+  if (studioWindow && !studioWindow.isDestroyed()) {
+    studioWindow.show();
+    studioWindow.focus();
+    return;
+  }
+  studioWindow = new BrowserWindow(windowPrefs("Rimvio Studio", "#0e0e11"));
+  studioWindow.once("ready-to-show", () => {
+    if (studioWindow && !studioWindow.isDestroyed()) {
+      studioWindow.show();
+    }
+  });
+  studioWindow.on("closed", () => {
+    studioWindow = null;
+  });
+  const url = studioUrl();
+  void studioWindow.loadURL(url).catch(() => {
+    void studioWindow.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
+      `<html><body style="font-family:system-ui;background:#0e0e11;color:#fff;padding:40px">
+        <h1>Rimvio Studio</h1>
+        <p>Could not load <code>${url}</code>.</p>
+        <p>Start SaaS with <code>npm run dev</code>, then reopen Studio.</p>
+      </body></html>`,
+    ));
+  });
+}
+
+function createDesktopShortcut() {
+  if (process.platform !== "win32") {
+    return { ok: false, message: "Desktop shortcuts are implemented for Windows in Phase 1" };
+  }
+  try {
+    const desktop = path.join(os.homedir(), "Desktop");
+    const shortcut = path.join(desktop, "Rimvio.lnk");
+    const target = process.execPath;
+    const ok = shell.writeShortcutLink(shortcut, {
+      target,
+      cwd: path.dirname(target),
+      description: "Rimvio Desktop",
+      icon: appIconPath(),
+      iconIndex: 0,
+    });
+    return ok
+      ? { ok: true, message: `Created ${shortcut}` }
+      : { ok: false, message: "writeShortcutLink failed" };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "shortcut failed" };
+  }
+}
+
 function rebuildTray(health) {
   if (!tray) {
     return;
@@ -197,9 +270,15 @@ function rebuildTray(health) {
   const tip = updateLabel ? `Rimvio PC · ${status} · ${updateLabel}` : `Rimvio PC · ${status}`;
   tray.setToolTip(tip);
   const template = [
-    { label: `Rimvio PC · ${status}`, enabled: false },
+    { label: `Rimvio Desktop · ${status}`, enabled: false },
     ...(updateLabel ? [{ label: updateLabel, enabled: false }] : []),
     { type: "separator" },
+    {
+      label: "Hub Studio 열기",
+      click: () => {
+        showStudioWindow();
+      },
+    },
     {
       label: "Rimvio PC 열기",
       click: () => {
@@ -207,9 +286,15 @@ function rebuildTray(health) {
       },
     },
     {
-      label: "Rimvio 열기",
+      label: "Rimvio 웹 열기",
       click: () => {
         void shell.openExternal("https://rimvio.com/?pcConnect=1");
+      },
+    },
+    {
+      label: "바탕화면 바로가기",
+      click: () => {
+        createDesktopShortcut();
       },
     },
     {
@@ -287,6 +372,75 @@ if (!gotLock) {
     return true;
   });
 
+  ipcMain.handle("desktop-env", async () => {
+    const online = isOnlineGuess();
+    return {
+      environment: online ? "desktop" : "local_first",
+      online,
+      version: app.getVersion(),
+      mode: desktopMode(),
+      studioUrl: studioUrl(),
+    };
+  });
+
+  ipcMain.handle("desktop-capabilities", async () => {
+    const online = isOnlineGuess();
+    return [
+      { capability: "studio_ui", available: true },
+      { capability: "local_filesystem", available: true, requiresApproval: true, reason: "Phase 2 expands full workspace FS" },
+      { capability: "local_terminal", available: false, reason: "Phase 2 — Local Terminal IPC" },
+      { capability: "cloud_hub", available: online, requiresOnline: true },
+      { capability: "local_hub", available: true },
+      { capability: "llm_gateway", available: true },
+      { capability: "browser_automation", available: true },
+      { capability: "offline_work", available: true },
+      { capability: "desktop_shortcut", available: process.platform === "win32" },
+      { capability: "auto_update", available: Boolean(autoUpdater) && app.isPackaged },
+      { capability: "sync_cloud", available: online, reason: online ? "Phase 3 selective sync" : "Offline" },
+    ];
+  });
+
+  ipcMain.handle("desktop-open-studio", async () => {
+    showStudioWindow();
+    return true;
+  });
+
+  ipcMain.handle("desktop-open-companion", async () => {
+    showMainWindow();
+    return true;
+  });
+
+  ipcMain.handle("desktop-open-path", async (_event, target) => {
+    if (!target || typeof target !== "string") {
+      return { ok: false, message: "path required" };
+    }
+    const result = await shell.openPath(target);
+    return result ? { ok: false, message: result } : { ok: true };
+  });
+
+  ipcMain.handle("desktop-pick-folder", async () => {
+    const win = BrowserWindow.getFocusedWindow();
+    const result = await dialog.showOpenDialog(win ?? undefined, {
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (result.canceled || !result.filePaths[0]) {
+      return { ok: false, message: "cancelled" };
+    }
+    return { ok: true, path: result.filePaths[0] };
+  });
+
+  ipcMain.handle("desktop-create-shortcut", async () => createDesktopShortcut());
+
+  ipcMain.handle("desktop-sync-status", async () => ({
+    ok: true,
+    policy: "manual",
+    cloud: isOnlineGuess() ? "reachable_assumed" : "offline",
+    localOnlyProjects: true,
+    selectiveSync: false,
+    phase: 3,
+    message: "Cloud↔Local Action sync lands in Phase 3 — Local Hub API exists in SaaS module",
+  }));
+
   app.whenReady().then(() => {
     if (process.platform === "win32") {
       app.setLoginItemSettings({ openAtLogin: true, enabled: true });
@@ -298,14 +452,19 @@ if (!gotLock) {
     );
     rebuildTray(null);
     startAgent();
-    showMainWindow();
+    if (desktopMode() === "studio") {
+      showStudioWindow();
+    } else {
+      showMainWindow();
+    }
     wireAutoUpdate();
     setInterval(() => pollHealth(rebuildTray), 2000);
     pollHealth(rebuildTray);
   });
 
   app.on("second-instance", () => {
-    showMainWindow();
+    if (desktopMode() === "studio") showStudioWindow();
+    else showMainWindow();
   });
 }
 

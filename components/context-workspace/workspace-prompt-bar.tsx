@@ -4,7 +4,7 @@
  * Workspace prompt — GPT bottom bar; mutates Workspace like Cursor chat.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ArrowUp } from "lucide-react";
 import { applyGlobeWorkspaceAgentTurn } from "@/lib/context-run/apply-globe-workspace-agent-turn";
 import { readContextWorkspace } from "@/lib/context-workspace/workspace-store";
@@ -34,6 +34,7 @@ import {
 } from "@/lib/workstream/agent-execution-session";
 import { spineIngressFromLegacy } from "@/lib/workstream/spine-ingress-helpers";
 import { cn } from "@/lib/utils";
+import { MainAgentModelPicker } from "@/components/main-agent/main-agent-model-picker";
 
 export type WorkspacePromptBarProps = {
   contextEventId: string;
@@ -55,6 +56,7 @@ export function WorkspacePromptBar({
   const [softChips, setSoftChips] = useState<readonly NetworkAbsorbSoftChip[]>(
     [],
   );
+  const runModelIdRef = useRef<string | null>(null);
   const placeholder = resolveRimvioCommandPlaceholder("workspace");
 
   const runTurn = useCallback(
@@ -150,6 +152,7 @@ export function WorkspacePromptBar({
         const result = await applyGlobeWorkspaceAgentTurn({
           utterance: text,
           explicitContextEventId: eventId,
+          mainAgentModelId: runModelIdRef.current,
         });
         setSoftChips(result.softChips ?? []);
         completeAgentExecutionStep("turn-apply");
@@ -255,6 +258,11 @@ export function WorkspacePromptBar({
           void runTurn(value);
         }}
       >
+        <MainAgentModelPicker
+          onActiveModelChange={(model) => {
+            runModelIdRef.current = model.id;
+          }}
+        />
         <input
           type="text"
           value={value}
@@ -270,7 +278,8 @@ export function WorkspacePromptBar({
           disabled={busy || !value.trim()}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-40"
           style={{ background: GLOBE_TOSS_THEME.blue }}
-          aria-label="보내기"
+          aria-label={busy ? "실행 중" : "Run"}
+          title={runModelIdRef.current ?? undefined}
         >
           <ArrowUp className="h-3.5 w-3.5" strokeWidth={2.5} />
         </button>

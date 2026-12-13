@@ -6,6 +6,7 @@ import { RimvioLogo } from "@/components/rimvio-logo";
 import { useAgentHomeThemeContext } from "@/components/agent/agent-home-theme-context";
 import { listLifeEventCandidates } from "@/lib/life-read-model";
 import Link from "next/link";
+import { ProductAgentHubSidebarNav } from "@/components/product/product-agent-hub-sidebar-nav";
 import { copy } from "@/lib/copy/human-ko";
 import { writeExperienceRole } from "@/lib/experience-app";
 import { useAuth } from "@/hooks/use-auth";
@@ -99,6 +100,11 @@ export function AgentHomeSidebar({
         </button>
       </div>
 
+      <ProductAgentHubSidebarNav
+        variant={theme === "dark" ? "dark" : "light"}
+        onNavigate={onMobileClose}
+      />
+
       <div className="px-2 pb-2">
         <button
           type="button"
@@ -155,15 +161,26 @@ export function AgentHomeSidebar({
           <span className={cn("text-[10px]", tokens.textSubtle)}>{copy.experienceApp.roleMerchant}</span>
         </Link>
         <Link
-          href="/hub/create"
+          href="/hub"
           onClick={onMobileClose}
           className={cn(
-            "mb-3 flex items-center justify-between rounded-lg px-2.5 py-2 text-[13px]",
+            "mb-1 flex items-center justify-between rounded-lg px-2.5 py-2 text-[13px]",
             tokens.textMuted,
             "hover:bg-black/[0.05]",
           )}
         >
-          <span>{copy.experienceApp.createService}</span>
+          <span>{copy.hubCreator.ingressTitle}</span>
+        </Link>
+        <Link
+          href="/hub/create"
+          onClick={onMobileClose}
+          className={cn(
+            "mb-3 flex items-center justify-between rounded-lg px-2.5 py-2 text-[12px]",
+            tokens.textSubtle,
+            "hover:bg-black/[0.05]",
+          )}
+        >
+          <span>{copy.hubCreator.localWorkbench}</span>
         </Link>
         <p className={cn("mb-1 px-2.5 pt-1 text-[11px] font-medium", tokens.textSubtle)}>
           {copy.globe.agentHomeSidebarRecent}

@@ -11,6 +11,12 @@ import {
   buildTravelCompositionCapabilities,
   SHOPPING_CAPABILITIES,
 } from "@/lib/hub/federation/seeds/shopping-hub-seed";
+import { isRimvioProductHub } from "@/lib/hub-bridge/product-hub";
+import {
+  listHubReleasePackagesClient,
+  listHubReleasePackagesServer,
+} from "@/lib/hub-bridge/release-packages";
+import { buildProductHubScanFromReleases } from "@/lib/hub-bridge/map-release-federation";
 
 /** In-memory scan cache (hubId → last scan). */
 const scanCache = new Map<string, RemoteHubScanResult>();
@@ -41,7 +47,13 @@ function scanTravelHub(hub: ConnectedHub): RemoteHubScanResult {
 export async function scanRemoteHub(hub: ConnectedHub): Promise<RemoteHubScanResult> {
   let result: RemoteHubScanResult;
 
-  if (hub.hubId === SHOPPING_HUB_ID || hub.label.toLowerCase().includes("shopping")) {
+  if (isRimvioProductHub(hub)) {
+    const packages =
+      typeof window === "undefined"
+        ? await listHubReleasePackagesServer()
+        : await listHubReleasePackagesClient();
+    result = buildProductHubScanFromReleases(hub, packages);
+  } else if (hub.hubId === SHOPPING_HUB_ID || hub.label.toLowerCase().includes("shopping")) {
     result = buildShoppingHubScan({ ...hub, status: "scanning" });
   } else if (TRAVEL_PARTNER_HUBS.some((h) => h.hubId === hub.hubId)) {
     result = scanTravelHub(hub);

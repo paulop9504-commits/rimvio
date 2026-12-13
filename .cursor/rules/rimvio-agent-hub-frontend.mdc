@@ -1,0 +1,28 @@
+# Team frontend paths (rimvio-agent-and-hub)
+
+Team Hub UI lives in the nested checkout, not in this app's root `app/` or `components/`.
+
+**Git root:** `rimvio-agent-and-hub/`  
+**Remote:** `https://github.com/paulop9504-commits/rimvio-agent-and-hub`  
+**Branch:** `feature/frontend` → PR into `develop` (do not push `main` or `develop` directly)
+
+## Where files go
+
+| Work | Path |
+|---|---|
+| Hub pages | `rimvio-agent-and-hub/frontend/app/(hub)/` |
+| Login | `rimvio-agent-and-hub/frontend/app/(auth)/` |
+| Route handlers | `rimvio-agent-and-hub/frontend/app/api/` |
+| UI libs | `rimvio-agent-and-hub/frontend/lib/` |
+| Shared contracts | `rimvio-agent-and-hub/shared/` — change only when the team contract must move, and say so |
+
+`backend/` and `infra/` belong to other owners. Read them; do not expand them for frontend tasks.
+
+This legacy app (`app/`, `components/`, `lib/` at the repo root) stays on `origin` (`paulop9504-commits/rimvio`). Do not put team Hub screens there.
+
+## UI design system (Hub)
+
+- Philosophy: `rimvio-agent-and-hub/DESIGN.md`
+- Rule: `rimvio-agent-and-hub/.cursor/rules/rimvio-ui.mdc`
+- Skill: `rimvio-agent-and-hub/.cursor/skills/screen-designer/SKILL.md`
+- Workflow: 기능 정의 → 화면 설계 → 구현 → 브라우저 검증

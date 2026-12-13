@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
+import { HubProductShell } from "@/components/hub/hub-product-chrome";
 
 export default function HubLayout({ children }: { children: ReactNode }) {
-  return <div className="min-h-dvh bg-[#0c0e12]">{children}</div>;
+  return <HubProductShell>{children}</HubProductShell>;
 }

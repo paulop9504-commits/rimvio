@@ -30,5 +30,12 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "scripts", "tests", "apps", ".deploy-wip-hold"]
+  "exclude": [
+    "node_modules",
+    "scripts",
+    "tests",
+    "apps",
+    ".deploy-wip-hold",
+    "rimvio-agent-and-hub"
+  ]
 }

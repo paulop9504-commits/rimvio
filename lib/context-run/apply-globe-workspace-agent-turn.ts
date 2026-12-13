@@ -294,6 +294,7 @@ export async function applyGlobeWorkspaceAgentTurn(input: {
   readonly contextEventId?: string | null;
   readonly lat?: number | null;
   readonly lng?: number | null;
+  readonly mainAgentModelId?: string | null;
 }): Promise<GlobeWorkspaceAgentTurnResult> {
   const utterance = input.utterance.trim();
   if (!utterance) {
@@ -341,6 +342,7 @@ async function runGlobeWorkspaceAgentTurnBody(
     readonly contextEventId?: string | null;
     readonly lat?: number | null;
     readonly lng?: number | null;
+    readonly mainAgentModelId?: string | null;
   },
   utterance: string,
 ): Promise<GlobeWorkspaceAgentTurnResult> {
@@ -555,10 +557,15 @@ async function runGlobeWorkspaceAgentTurnBody(
   }
 
   // STEP 1 — product pipeline + ADR-045 spine (before Agent Loop tools).
-  beginAgentProductTurn({
+  const productTurn = beginAgentProductTurn({
     contextEventId,
     utterance,
+    mainAgentModelId: input.mainAgentModelId,
   });
+  const { enrichAgentProductTurnWithPlannerAssist } = await import(
+    "@/lib/context-run/agent-product-pipeline"
+  );
+  await enrichAgentProductTurnWithPlannerAssist(productTurn);
   beginAgentActivityTrail({
     goalKo: utterance,
     contextEventId,
