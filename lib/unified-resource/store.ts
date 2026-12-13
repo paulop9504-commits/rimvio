@@ -35,8 +35,7 @@ export async function createUnifiedResource(input: {
     payload: defaultPayload(input.resourceType),
     usageCount: 0,
   };
-  await ensureDir(rootDir());
-  await writeJson(fileOf(resourceId), record);
+  await putUnifiedResource(record);
   return record;
 }
 
@@ -47,6 +46,8 @@ export async function getUnifiedResource(id: string): Promise<UnifiedResourceRec
 export async function putUnifiedResource(record: UnifiedResourceRecord): Promise<void> {
   await ensureDir(rootDir());
   await writeJson(fileOf(record.resourceId), record);
+  const { syncUnifiedResourceToPostgres } = await import("@/lib/hub-resource-db/sync");
+  await syncUnifiedResourceToPostgres(record);
 }
 
 export async function listUnifiedResources(filter?: {

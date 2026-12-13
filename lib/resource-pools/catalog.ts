@@ -18,6 +18,8 @@ export async function putResource(resource: ResourcePassport): Promise<void> {
     path.join(catalogRoot(), safeSegment(resource.pool), safeSegment(resource.id), "latest.json"),
     resource,
   );
+  const { syncPassportToPostgres } = await import("@/lib/hub-resource-db/sync");
+  await syncPassportToPostgres(resource);
 }
 
 export async function getResource(

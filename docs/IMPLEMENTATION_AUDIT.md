@@ -1,0 +1,57 @@
+# Rimvio Implementation Audit
+
+**Date:** 2026-12-14 (Asia/Seoul)  
+**Checkpoint:** `git tag checkpoint/pre-p0-hub-pg` (`ef0aa6ea`)  
+**Method:** code + existing tests. Live Playwright and live Supabase apply were **not** claimed.
+
+## Storage (runtime SSOT today)
+
+| Store | Path / origin | Used by | Status |
+|-------|----------------|---------|--------|
+| ACTION_PLATFORM_ROOT | `data/action-platform` or env | Actions, Studio projects, unified-resources, evidence | COMPLETE (files) |
+| DATA_POOL_ROOT | `data/data-pool` or env | Facts, ingest, workspace packages | COMPLETE (files) |
+| Resource Pools catalog | `ACTION_PLATFORM_ROOT/resource-pools/{pool}/{id}/{version}.json` | Hub library | COMPLETE (files) |
+| Unified resources | `ACTION_PLATFORM_ROOT/unified-resources/{id}.json` | My Resources | COMPLETE (files) |
+| Postgres 079/080 | `action_platform_*`, `dp_*` | **Not wired** in app stores | MISSING (schema only) |
+| Postgres 077 agent_platform_* | capabilities / goal_state | PARTIAL (durable-store when service role) | PARTIAL |
+| Auth / RLS | peers, market, vault, etc. | Globe/consumer | COMPLETE for those domains |
+| pgvector | no migration enables it | Hub semantic search | MISSING |
+
+## Routes (selected)
+
+See also product audit canvas. Classification:
+
+- **COMPLETE:** `/`, `/peers`, `/now`, `/platform/agent`, `/platform/studio`, `/platform/studio/:id`, `/hub/resources*`
+- **PARTIAL:** `/hub` (Dev Hub), `/hub/data`, `/platform/hub`, Formula/Ontology tabs
+- **MOCK / shell:** Studio Simulation, Composer, Explore, fake ⌘K search
+- **BROKEN / fragile:** `/hub/creator/*` iframe → `hub.rimvio.com`
+- **MISSING:** `/field` page (sheet only)
+
+## Agent
+
+| Path | Status |
+|------|--------|
+| Formula compose-compare | COMPLETE (file facts) |
+| Ontology-aware plan | COMPLETE (no invented causes) |
+| Unified product recommend | COMPLETE (no checkout) |
+| Hub Action runtime | COMPLETE for registered actions |
+| Discovery via Postgres | MISSING (this P0/P1) |
+| Composition DAG engine | MISSING |
+
+## Tests (scripts)
+
+`test:unified-resources`, `test:schema-mapper`, `test:ontology-agent-plan`, `test:data-workspace`, `test:formula-compose`, `test:resource-pools`, `test:action-platform` — file-backed.
+
+## P0 decision
+
+Do **not** delete file catalogs. Dual-write Hub resources to Postgres when `SUPABASE_SERVICE_ROLE_KEY` is set. Reads prefer DB, fall back to files. Original blobs stay on disk.
+
+## P0 delivered in this pass
+
+- `supabase/migrations/081_hub_resources.sql` (hub_resources, versions, relations; optional vector)
+- Dual-write: `putUnifiedResource` / `putResource` → Postgres if service role exists
+- Discovery: `lib/resource-discovery` + `GET /api/platform/resource-discovery?q=`
+- Composition: DAG cycle check only (`lib/resource-composition/dag.ts`) — no fake execution
+- Agent shop path uses Discovery scoring; still recommend-only
+
+**Postgres live apply:** not run here. Without service role, SSOT remains files (tests prove that path).
