@@ -249,6 +249,14 @@ export type ProductAgentRun = {
       version: string;
     }>;
     note: string;
+    recommends?: Array<{ eventId: string; resourceId: string; resourceTitle: string }>;
+    inquiries?: Array<{
+      inquiryId: string;
+      resourceId: string;
+      status: string;
+      resourceTitle: string;
+    }>;
+    engageNote?: string;
   };
   message: string;
 };

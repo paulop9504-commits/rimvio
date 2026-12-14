@@ -13,6 +13,7 @@ import { evaluateFormula } from "@/lib/formula-pool/evaluate";
 import { tryFormulaComposeCompare } from "@/lib/formula-pool/compose-compare";
 import { tryOntologyAwarePlan } from "@/lib/ontology-pool/agent/run";
 import { discoverPublishedForAgent } from "@/lib/unified-resource/discover";
+import { trackShopEngage } from "@/lib/unified-resource/engage";
 import { searchHubResources } from "@/lib/resource-discovery/search";
 import { composeFromDiscovery } from "@/lib/resource-composition/compose";
 import { executeCompositionPlan } from "@/lib/resource-composition/execute";
@@ -88,6 +89,19 @@ async function runProductAgentBody(
 
   const shop = await discoverPublishedForAgent(text);
   if (shop.handled) {
+    const engage =
+      shop.hits.length > 0
+        ? await trackShopEngage({
+            utterance: text,
+            actorId,
+            agentRunId: id,
+            hits: shop.hits,
+          })
+        : { recommends: [], inquiries: [], skipped: [], note: "no hits" };
+    const inquireLine =
+      engage.inquiries.length > 0
+        ? ` · inquiries opened: ${engage.inquiries.map((row) => row.inquiryId).join(", ")}`
+        : "";
     return {
       id,
       utterance: text,
@@ -100,15 +114,36 @@ async function runProductAgentBody(
           status: "done",
           detail: shop.note,
         },
+        {
+          id: "unified_engage",
+          label: "Recommend / inquiry track",
+          status: "done",
+          detail: engage.note,
+        },
       ],
       plan: [],
       executions: [],
       artifacts: [],
       evidenceIds: [],
-      unifiedDiscover: { hits: shop.hits, note: shop.note },
+      unifiedDiscover: {
+        hits: shop.hits,
+        note: shop.note,
+        recommends: engage.recommends.map((row) => ({
+          eventId: row.eventId,
+          resourceId: row.resourceId,
+          resourceTitle: row.resourceTitle,
+        })),
+        inquiries: engage.inquiries.map((row) => ({
+          inquiryId: row.inquiryId,
+          resourceId: row.resourceId,
+          status: row.status,
+          resourceTitle: row.resourceTitle,
+        })),
+        engageNote: engage.note,
+      },
       message:
         shop.hits.length > 0
-          ? `Hub listings (recommend/inquire): ${shop.hits.map((h) => h.title).join(", ")}`
+          ? `Hub listings (recommend/inquire): ${shop.hits.map((h) => h.title).join(", ")}${inquireLine}`
           : shop.note,
     };
   }

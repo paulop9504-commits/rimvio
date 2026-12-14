@@ -22,3 +22,17 @@ export {
   validateUnifiedResource,
 } from "@/lib/unified-resource/pipeline";
 export { discoverPublishedForAgent, utteranceLooksLikeResourceShop } from "@/lib/unified-resource/discover";
+export {
+  createInquiry,
+  getInquiry,
+  listInquiries,
+  listRecommends,
+  recordRecommend,
+  updateInquiryStatus,
+} from "@/lib/unified-resource/engage-store";
+export { inquiryCountsForResource, trackShopEngage, utteranceLooksLikeInquiry } from "@/lib/unified-resource/engage";
+export type {
+  ResourceInquiryRecord,
+  ResourceInquiryStatus,
+  ResourceRecommendEvent,
+} from "@/lib/unified-resource/engage-types";

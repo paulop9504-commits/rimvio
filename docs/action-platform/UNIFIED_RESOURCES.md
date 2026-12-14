@@ -18,7 +18,9 @@ Create Resource
 
 ## Agent
 
-Product/Service 게시는 **실행하지 않는다**. `중고 에어팟` 질의 → `unifiedDiscover` hits + consumeMode `recommend`.
+Product/Service 게시는 **실행하지 않는다**. `중고 에어팟` 질의 → `unifiedDiscover` hits + consumeMode `recommend` + recommend event 기록.
+
+문의 의도(`문의` · `견적` · service hit) → `resource-inquiries` 생성 (`open` → `replied` | `closed` | `cancelled`). **주문·결제 상태 없음.**
 
 | 기능 | 상태 |
 |------|------|
@@ -28,6 +30,10 @@ Product/Service 게시는 **실행하지 않는다**. `중고 에어팟` 질의 
 | Action/Data → Studio | Implemented (링크) |
 | Agent/Application publish | Blocked (runtime 없음) |
 | 공통 생명주기 | Implemented |
+| Recommend event tracking | Implemented (file: `resource-recommends/`) |
+| Inquiry create / status | Implemented (file: `resource-inquiries/` · API) |
 | Postgres | Not Implemented (file store) |
 | 주문/결제 | Not Implemented |
 | 모바일 상품 전용 앱 | Not Implemented |
+
+**API:** `GET|POST /api/platform/resource-inquiries` · `GET|PATCH /api/platform/resource-inquiries/[id]` · `GET /api/platform/resource-recommends`

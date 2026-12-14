@@ -37,7 +37,8 @@ See also product audit canvas. Classification:
 |------|--------|
 | Formula compose-compare | COMPLETE (file facts) |
 | Ontology-aware plan | COMPLETE (no invented causes) |
-| Unified product recommend | COMPLETE (no checkout) |
+| Unified product recommend | COMPLETE (no checkout; recommend events tracked) |
+| Product/Service inquiry | COMPLETE (file inquiries + status; no checkout) |
 | Hub Action runtime | COMPLETE for registered actions |
 | Discovery via Postgres | PARTIAL (dual-write + read when service role; files fallback) |
 | Composition DAG engine | PARTIAL (P1: validate + compose + execute + evidence; PG dual-write optional) |

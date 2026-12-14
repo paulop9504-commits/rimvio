@@ -49,6 +49,7 @@
     "test:schema-mapper": "npx tsx scripts/test-schema-mapper-e2e.ts",
     "test:ontology-agent-plan": "npx tsx scripts/test-ontology-agent-plan.ts",
     "test:unified-resources": "npx tsx scripts/test-unified-resources.ts",
+    "test:resource-engage": "npx tsx scripts/test-resource-engage.ts",
     "test:hub-resource-discovery": "npx tsx scripts/test-hub-resource-discovery.ts",
     "test:resource-composition": "npx tsx scripts/test-resource-composition.ts",
     "test:studio-quality": "npx tsx scripts/test-studio-quality.ts",
