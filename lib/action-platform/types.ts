@@ -231,6 +231,14 @@ export type ProductAgentRun = {
       recommendedActions: string[];
     };
   };
+  /** Resource Composition DAG (Discovery → Composition → Runtime). */
+  composition?: {
+    planId: string;
+    discoverySource: string;
+    stepCount: number;
+    evidenceId: string;
+    validationErrors: string[];
+  };
   /** Published product/service — recommend/inquire only, never invoke. */
   unifiedDiscover?: {
     hits: Array<{

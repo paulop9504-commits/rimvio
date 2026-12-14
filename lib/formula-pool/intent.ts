@@ -10,7 +10,16 @@ export function wantsFinancialCompareExcel(utterance: string): boolean {
   const text = utterance.trim();
   if (!/(비교|compare|대비)/i.test(text)) return false;
   if (!/(엑셀|excel|xlsx|스프레드시트)/i.test(text)) return false;
-  return discoverCompareMetrics(text).length >= 1;
+  // Commerce price-compare (판매처/최저가) must not be stolen by Formula Pool.
+  // discoverCompareMetrics defaults to all metrics when none are named — that is for
+  // financial entity compare only, not Hub Action commerce.
+  const commerceOnly =
+    /(가격|최저가|판매처|쿠팡|이어폰|상품|쇼핑)/i.test(text) &&
+    !/(영업이익|마진|operating\s*margin|\bper\b|\broe\b|재무|기업|종목)/i.test(text);
+  if (commerceOnly) return false;
+  const explicit = METRIC_PATTERNS.some((row) => row.re.test(text));
+  if (explicit) return true;
+  return /(재무|기업|종목|삼성전자|하이닉스|operating\s*margin)/i.test(text);
 }
 
 export function discoverCompareMetrics(utterance: string): CompareMetricKey[] {

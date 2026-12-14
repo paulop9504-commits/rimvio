@@ -35,8 +35,8 @@ See also product audit canvas. Classification:
 | Ontology-aware plan | COMPLETE (no invented causes) |
 | Unified product recommend | COMPLETE (no checkout) |
 | Hub Action runtime | COMPLETE for registered actions |
-| Discovery via Postgres | MISSING (this P0/P1) |
-| Composition DAG engine | MISSING |
+| Discovery via Postgres | PARTIAL (dual-write + read when service role; files fallback) |
+| Composition DAG engine | PARTIAL (P1: validate + compose + execute + evidence; PG dual-write optional) |
 
 ## Tests (scripts)
 
@@ -55,3 +55,12 @@ Do **not** delete file catalogs. Dual-write Hub resources to Postgres when `SUPA
 - Agent shop path uses Discovery scoring; still recommend-only
 
 **Postgres live apply:** not run here. Without service role, SSOT remains files (tests prove that path).
+
+## P1 delivered
+
+- `lib/resource-composition/` — composeFromDiscovery, validateCompositionPlan (cycle · missing dep · I/O · product/service not invokable), alternatives, executeCompositionPlan, composition evidence
+- Main Agent: `searchHubResources` → `composeFromDiscovery` → `executeCompositionPlan` → Evidence (`cev_*` + action `evd_*`)
+- `POST /api/platform/resource-composition` (plan or execute)
+- Migration `082_hub_composition_evidence.sql` (dual-write when service role; not live-applied here)
+- `composeActionPlan` kept for Action Manifest helpers; Agent execution path uses Composition Engine
+- Product/service remain recommend/inquire only

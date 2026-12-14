@@ -50,6 +50,7 @@
     "test:ontology-agent-plan": "npx tsx scripts/test-ontology-agent-plan.ts",
     "test:unified-resources": "npx tsx scripts/test-unified-resources.ts",
     "test:hub-resource-discovery": "npx tsx scripts/test-hub-resource-discovery.ts",
+    "test:resource-composition": "npx tsx scripts/test-resource-composition.ts",
     "test:hub-extensibility": "npx tsx scripts/test-hub-extensibility-e2e.ts",
     "test:local-hub-invoke": "npx tsx scripts/test-local-hub-invoke.ts",
     "test:hybrid-platform": "npx tsx scripts/test-hybrid-platform.ts",

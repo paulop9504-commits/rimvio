@@ -246,7 +246,10 @@ try {
   assert.ok(!agentSource.includes("listProjectFiles"));
   assert.ok(!agentSource.includes("src/actions"));
   assert.ok(agentSource.includes("discoverHubActions"));
-  assert.ok(agentSource.includes("executeAction"));
+  assert.ok(agentSource.includes("searchHubResources"));
+  assert.ok(agentSource.includes("composeFromDiscovery"));
+  assert.ok(agentSource.includes("executeCompositionPlan"));
+  assert.ok(!agentSource.includes("executeAction("));
   // New Hub Action discoverable without Agent hardcoding that id in discovery boosts
   const custom = structuredClone(shutdownAction!);
   custom.id = "system.demo-ping";

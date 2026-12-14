@@ -1,11 +1,8 @@
-import { composeActionPlan, shapeInputForAction } from "@/lib/action-platform/composer";
 import { discoverHubActions, discoverInactiveActions, parseIntent } from "@/lib/action-platform/discovery";
 import { runWithLocalHubPolicy } from "@/lib/action-platform/hybrid/local-hub";
-import { getExecutableAction } from "@/lib/action-platform/registry";
-import { executeAction, recordCapabilityMiss } from "@/lib/action-platform/runtime";
+import { recordCapabilityMiss } from "@/lib/action-platform/runtime";
 import { newId } from "@/lib/action-platform/store";
 import type { Phase, ProductAgentRun } from "@/lib/action-platform/types";
-import { validateActionInput } from "@/lib/action-platform/validate";
 import {
   defaultMetricIdsForUtterance,
   extractEntityHint,
@@ -16,6 +13,9 @@ import { evaluateFormula } from "@/lib/formula-pool/evaluate";
 import { tryFormulaComposeCompare } from "@/lib/formula-pool/compose-compare";
 import { tryOntologyAwarePlan } from "@/lib/ontology-pool/agent/run";
 import { discoverPublishedForAgent } from "@/lib/unified-resource/discover";
+import { searchHubResources } from "@/lib/resource-discovery/search";
+import { composeFromDiscovery } from "@/lib/resource-composition/compose";
+import { executeCompositionPlan } from "@/lib/resource-composition/execute";
 
 export type ProductAgentOptions = {
   actorId?: string;
@@ -207,6 +207,14 @@ async function runProductAgentBody(
     }
   }
 
+  const resourceDiscovery = await searchHubResources(text);
+  phases.push({
+    id: "resource_discover",
+    label: "Hub Resource Discovery",
+    status: "done",
+    detail: `source=${resourceDiscovery.source} hits=${resourceDiscovery.hits.length}`,
+  });
+
   const hits = await discoverHubActions(text);
   const inactive = await discoverInactiveActions(text);
   const blockedCapability =
@@ -311,7 +319,7 @@ async function runProductAgentBody(
 
   phases.push({
     id: "discover",
-    label: "Hub 검색",
+    label: "Hub Action 검색",
     status: "done",
     detail: hits
       .slice(0, 5)
@@ -319,196 +327,175 @@ async function runProductAgentBody(
       .join(", "),
   });
 
-  const composition = composeActionPlan(hits);
-  phases.push({
-    id: "compose",
-    label: "조합",
-    status: composition.nodes.length > 0 ? "done" : "failed",
-    detail: composition.nodes.map((node) => `${node.actionId}[g${node.parallelGroup}]`).join(" → "),
+  const discoverySource =
+    resourceDiscovery.source === "postgres" && hits.length > 0
+      ? ("mixed" as const)
+      : hits.length > 0
+        ? ("action_registry" as const)
+        : resourceDiscovery.source;
+
+  const composition = await composeFromDiscovery({
+    utterance: text,
+    actionHits: hits,
+    resourceHits: resourceDiscovery.hits,
+    discoverySource,
   });
 
-  const groups = [...new Set(composition.nodes.map((node) => node.parallelGroup))].sort((a, b) => a - b);
-  const notes: string[] = [...composition.notes];
-  const executions: ProductAgentRun["executions"] = [];
-  const artifacts: ProductAgentRun["artifacts"] = [];
-  const evidenceIds: string[] = [];
-  const priorOutputs: Record<string, Record<string, unknown>> = {};
-  let blocked = false;
-  let schemaFailed = false;
-  let permissionFailed = false;
+  phases.push({
+    id: "compose",
+    label: "Composition",
+    status: composition.steps.some((s) => s.resourceType === "action") ? "done" : "failed",
+    detail: composition.steps.map((s) => `${s.stepId}[g${s.parallelGroup}]`).join(" → "),
+  });
 
-  for (const group of groups) {
-    const batch = composition.nodes.filter((node) => node.parallelGroup === group);
-    for (const node of batch) {
-      const action = await getExecutableAction(node.actionId);
-      if (!action) {
-        blocked = true;
-        notes.push(`unpublished or missing registry entry ${node.actionId}`);
-        continue;
-      }
-
-      const shaped = shapeInputForAction(action, text, priorOutputs);
-      const needsConfirm = action.permissions.some((permission) => permission.requiresConfirmation);
-      if (needsConfirm) {
-        shaped.input.confirmation = options.confirmDestructive === true;
-      }
-      notes.push(shaped.note);
-
-      const destructive = action.permissions.some((permission) => permission.destructive);
-      if (destructive && options.confirmDestructive !== true) {
-        permissionFailed = true;
-        blocked = true;
-        phases.push({
-          id: "schema",
-          label: "Schema",
-          status: "done",
-          detail: "Input Schema 대기 (확인 전)",
-        });
-        phases.push({
-          id: "permission",
-          label: "권한",
-          status: "failed",
-          detail: "파괴적 Action — 사용자 확인 필요 (저장되지 않은 작업이 있을 수 있음)",
-        });
-        for (const phase of [
-          ["execute", "실행"],
-          ["verify", "검증"],
-          ["outcome", "결과"],
-        ] as const) {
-          phases.push({ id: phase[0], label: phase[1], status: "skipped", detail: "확인 대기" });
-        }
-        return {
-          id,
-          utterance: text,
-          status: "failed",
-          dataMode: action.metadata.dataMode,
-          phases,
-          plan: composition.nodes.map((planNode) => ({
-            actionId: planNode.actionId,
-            name: planNode.name,
-            reason: planNode.reason,
-          })),
-          executions: [],
-          artifacts: [],
-          evidenceIds: [],
-          message: `${action.name}은 명시적 확인이 필요합니다. confirmDestructive=true 로 다시 요청하세요. 파괴적 OS 동작의 기본은 Dry Run이며, 실제 실행은 Runtime 승인 게이트가 별도로 필요합니다. 저장되지 않은 작업이 있을 수 있습니다.`,
-        };
-      }
-
-      const schema = validateActionInput(action, shaped.input);
-      if (!schema.ok) {
-        schemaFailed = true;
-        blocked = true;
-        notes.push(`schema blocked ${action.id}: ${schema.errors.join("; ")}`);
-        continue;
-      }
-
-      const networkOk =
-        action.runtimeRequirements.network &&
-        !destructive &&
-        action.permissions.every((permission) => permission.risk !== "critical");
-      const execution = await executeAction(action, shaped.input, {
-        actorId,
-        recordUsage: true,
-        approvedNetwork: networkOk ? true : undefined,
-        approvedDestructive: destructive ? options.confirmDestructive === true : undefined,
-        dryRun: options.dryRun,
-        allowRealShutdown: options.allowRealShutdown,
-        idempotencyKey: `${id}:${action.id}:${JSON.stringify(shaped.input)}:${options.dryRun !== false}`,
-      });
-      priorOutputs[action.id] = execution.output;
-      if (execution.evidenceId) evidenceIds.push(execution.evidenceId);
-      executions.push({
-        id: execution.id,
-        actionId: execution.actionId,
-        status: execution.status,
-        outcome: execution.outcome,
-        verified: execution.verified,
-        dataMode: execution.dataMode,
-        output: execution.output,
-        checks: execution.checks,
-        evidenceId: execution.evidenceId,
-        failureReason: execution.failureReason,
-      });
-      if (execution.checks.some((check) => check.rule === "permission" && !check.passed)) {
-        permissionFailed = true;
-      }
-      const acceptedWithoutFile = execution.verified && execution.output.accepted === true;
-      if (execution.verified && (execution.artifactFileName || acceptedWithoutFile)) {
-        if (execution.artifactFileName) {
-          artifacts.push({
-            executionId: execution.id,
-            fileName: execution.artifactFileName,
-            href: `/api/platform/executions/${execution.id}/artifact`,
-          });
-        }
-      } else {
-        blocked = true;
-      }
+  const destructivePending = composition.steps.find(
+    (s) => s.permission.destructive && options.confirmDestructive !== true,
+  );
+  if (destructivePending) {
+    phases.push({
+      id: "schema",
+      label: "Schema",
+      status: "done",
+      detail: "Input Schema 대기 (확인 전)",
+    });
+    phases.push({
+      id: "permission",
+      label: "권한",
+      status: "failed",
+      detail: "파괴적 Action — 사용자 확인 필요 (저장되지 않은 작업이 있을 수 있음)",
+    });
+    for (const phase of [
+      ["execute", "실행"],
+      ["verify", "검증"],
+      ["outcome", "결과"],
+    ] as const) {
+      phases.push({ id: phase[0], label: phase[1], status: "skipped", detail: "확인 대기" });
     }
+    return {
+      id,
+      utterance: text,
+      status: "failed",
+      dataMode: "none",
+      phases,
+      plan: composition.steps
+        .filter((s) => s.resourceType === "action")
+        .map((s) => ({ actionId: s.resourceId, name: s.title, reason: s.reason })),
+      executions: [],
+      artifacts: [],
+      evidenceIds: [],
+      composition: {
+        planId: composition.planId,
+        discoverySource: composition.discoverySource,
+        stepCount: composition.steps.length,
+        evidenceId: "",
+        validationErrors: ["destructive_requires_confirmation"],
+      },
+      message: `${destructivePending.title}은 명시적 확인이 필요합니다. confirmDestructive=true 로 다시 요청하세요. 파괴적 OS 동작의 기본은 Dry Run이며, 실제 실행은 Runtime 승인 게이트가 별도로 필요합니다. 저장되지 않은 작업이 있을 수 있습니다.`,
+    };
   }
+
+  const ran = await executeCompositionPlan(composition, {
+    actorId,
+    allowActionExecute: options.allowActionExecute,
+    confirmDestructive: options.confirmDestructive,
+    dryRun: options.dryRun,
+    allowRealShutdown: options.allowRealShutdown,
+  });
+
+  // Action Runtime evidence first (legacy callers read evidenceIds[0] via readEvidence).
+  // Composition evidence lives on run.composition.evidenceId (cev_*).
+  const evidenceIds = [
+    ...ran.executions.map((e) => e.evidenceId).filter((x): x is string => Boolean(x)),
+    ran.evidence.id,
+  ];
 
   phases.push({
     id: "schema",
     label: "Schema",
-    status: schemaFailed ? "failed" : "done",
-    detail: schemaFailed ? "Input Schema 검증 실패로 Runtime 전 차단" : "Input Schema 통과",
+    status: ran.validationOk && !ran.evidence.validationErrors.includes("schema_failed") ? "done" : "failed",
+    detail: ran.validationOk
+      ? ran.evidence.validationErrors.includes("schema_failed")
+        ? "Input Schema 검증 실패로 Runtime 전 차단"
+        : "Input Schema 통과"
+      : ran.validationErrors.join("; "),
   });
   phases.push({
     id: "permission",
     label: "권한",
-    status: permissionFailed ? "failed" : "done",
-    detail: permissionFailed ? "권한이 거절되었습니다." : "Runtime permission 통과",
+    status: ran.evidence.validationErrors.includes("permission_failed") ? "failed" : "done",
+    detail: ran.evidence.validationErrors.includes("permission_failed")
+      ? "권한이 거절되었습니다."
+      : "Runtime permission 통과",
   });
   phases.push({
     id: "execute",
     label: "Runtime 실행",
-    status: blocked && executions.length === 0 ? "failed" : blocked ? "failed" : "done",
+    status: ran.blocked && ran.executions.length === 0 ? "failed" : ran.blocked ? "failed" : "done",
     detail:
-      executions.map((execution) => `${execution.actionId}:${execution.outcome}`).join(", ") ||
+      ran.executions.map((execution) => `${execution.actionId}:${execution.outcome}`).join(", ") ||
       "실행되지 않음",
   });
   phases.push({
     id: "verify",
     label: "검증",
-    status: blocked ? "failed" : "done",
-    detail: blocked
-      ? executions.map((execution) => execution.failureReason ?? "unverified").join("; ") || "검증 실패"
-      : "Verification + Evidence 확인 (전원 차단 완료 ≠ 명령 접수)",
+    status: ran.blocked ? "failed" : "done",
+    detail: ran.blocked
+      ? ran.executions.map((execution) => execution.failureReason ?? "unverified").join("; ") || "검증 실패"
+      : `Verification + Composition Evidence ${ran.evidence.id}`,
   });
   phases.push({
     id: "outcome",
     label: "결과",
-    status: blocked ? "failed" : "done",
-    detail: blocked
+    status: ran.blocked ? "failed" : "done",
+    detail: ran.blocked
       ? "성공으로 표시하지 않습니다."
-      : `${artifacts.length}개 산출물 · evidence=${evidenceIds.length}`,
+      : `${ran.artifacts.length}개 산출물 · evidence=${evidenceIds.length}`,
   });
 
-  const modes = new Set(executions.map((execution) => execution.dataMode));
+  const modes = new Set(ran.executions.map((execution) => execution.dataMode));
   const dataMode = modes.size === 0 ? "none" : modes.size > 1 ? "mixed" : [...modes][0]!;
 
-  const voiced = executions.find((execution) => typeof execution.output.message === "string");
-  const shutdownMessage = voiced && !blocked ? String(voiced.output.message) : null;
+  const voiced = ran.executions.find((execution) => typeof execution.output.message === "string");
+  const shutdownMessage = voiced && !ran.blocked ? String(voiced.output.message) : null;
 
   return {
     id,
     utterance: text,
-    status: blocked ? "failed" : "succeeded",
+    status: ran.blocked ? "failed" : "succeeded",
     dataMode,
     phases,
-    plan: composition.nodes.map((node) => ({
-      actionId: node.actionId,
-      name: node.name,
-      reason: node.reason,
+    plan: composition.steps
+      .filter((s) => s.resourceType === "action")
+      .map((s) => ({
+        actionId: s.resourceId,
+        name: s.title,
+        reason: s.reason,
+      })),
+    executions: ran.executions.map((e) => ({
+      id: e.id,
+      actionId: e.actionId,
+      status: e.status,
+      outcome: e.outcome,
+      verified: e.verified,
+      dataMode: e.dataMode,
+      output: e.output,
+      checks: e.checks,
+      evidenceId: e.evidenceId,
+      failureReason: e.failureReason,
     })),
-    executions,
-    artifacts,
+    artifacts: ran.artifacts,
     evidenceIds,
     dataPool,
-    message: blocked
-      ? `Hub Action Runtime 검증 실패 — ${executions.map((e) => e.failureReason).filter(Boolean).join("; ") || "완료로 처리하지 않았습니다."}`
+    composition: {
+      planId: composition.planId,
+      discoverySource: composition.discoverySource,
+      stepCount: composition.steps.length,
+      evidenceId: ran.evidence.id,
+      validationErrors: ran.validationErrors,
+    },
+    message: ran.blocked
+      ? `Hub Action Runtime 검증 실패 — ${ran.executions.map((e) => e.failureReason).filter(Boolean).join("; ") || "완료로 처리하지 않았습니다."}`
       : shutdownMessage ??
-        `${notes.filter((note) => !note.startsWith("Agent는")).join(" ")} Hub Registry → Runtime으로 실행했습니다. (${dataMode})`,
+        `${composition.notes.filter((note) => !note.startsWith("Agent는") && !note.startsWith("Composition")).join(" ")} Hub Discovery → Composition → Runtime. (${dataMode}) evidence=${ran.evidence.id}`,
   };
 }
