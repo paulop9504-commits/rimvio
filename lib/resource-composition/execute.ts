@@ -13,6 +13,7 @@ export type CompositionExecuteOptions = {
   confirmDestructive?: boolean;
   dryRun?: boolean;
   allowRealShutdown?: boolean;
+  allowRealDesktop?: boolean;
 };
 
 export type CompositionExecuteResult = {
@@ -212,6 +213,7 @@ export async function executeCompositionPlan(
         approvedDestructive: destructive ? options.confirmDestructive === true : undefined,
         dryRun: options.dryRun,
         allowRealShutdown: options.allowRealShutdown,
+        allowRealDesktop: options.allowRealDesktop,
         idempotencyKey: `${plan.planId}:${targetId}:${JSON.stringify(shaped.input)}:${options.dryRun !== false}`,
       });
 

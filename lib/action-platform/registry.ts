@@ -15,14 +15,22 @@ export type ActionRegistryPort = {
 };
 
 /**
- * Postgres Hub registry — dual-write helper is wired (`syncActionManifestToPostgres`).
- * Live reads remain file SSOT until Supabase project is ACTIVE + service_role present.
+ * Postgres Hub registry — dual-write + list/get when hubPostgresAvailable().
+ * Offline / INACTIVE: files remain SSOT. When live: PG preferred, file fallback.
  */
 export const DB_ACTION_REGISTRY = {
-  implemented: false as const,
-  dualWrite: true as const,
+  get dualWrite() {
+    return true as const;
+  },
+  get implemented() {
+    // Dynamic: true only when service_role + URL present (project may still be INACTIVE at query time).
+    return Boolean(
+      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() &&
+        (process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || process.env.SUPABASE_URL?.trim()),
+    );
+  },
   reason:
-    "Action dual-write ready via syncActionManifestToPostgres; live list/get still file SSOT (PG project deferred).",
+    "syncActionManifestToPostgres + list/getActionManifestFromPostgres; file fallback when PG unavailable.",
 };
 
 function actionDir(id: string): string {
@@ -33,7 +41,7 @@ export function listBuiltinActions(): ActionManifest[] {
   return BUILTIN_ACTIONS.map((action) => structuredClone(action));
 }
 
-export async function listPublishedActions(): Promise<ActionManifest[]> {
+async function listPublishedActionsFromFiles(): Promise<ActionManifest[]> {
   const root = path.join(platformRoot(), "registry");
   const ids = await listChildDirs(root);
   const actions: ActionManifest[] = [];
@@ -43,6 +51,27 @@ export async function listPublishedActions(): Promise<ActionManifest[]> {
     if (parsed?.ok) actions.push(parsed.manifest);
   }
   return actions;
+}
+
+/**
+ * Published Hub Actions — PG preferred when available, always merge file catalog.
+ * File wins on same id (offline edits / dual-write lag).
+ */
+export async function listPublishedActions(): Promise<ActionManifest[]> {
+  const fromFiles = await listPublishedActionsFromFiles();
+  const byId = new Map(fromFiles.map((a) => [a.id, a]));
+  try {
+    const { listActionManifestsFromPostgres } = await import("@/lib/hub-resource-db/action-registry-pg");
+    const fromPg = await listActionManifestsFromPostgres();
+    if (fromPg) {
+      for (const manifest of fromPg) {
+        if (!byId.has(manifest.id)) byId.set(manifest.id, manifest);
+      }
+    }
+  } catch {
+    /* file SSOT */
+  }
+  return [...byId.values()];
 }
 
 export type ActionDeployment = "published" | "disabled" | "deleted";
@@ -156,7 +185,13 @@ export async function getAction(id: string): Promise<ActionManifest | null> {
     const local = await getLocalHubEntry(id);
     if (local) return structuredClone(local.manifest);
   }
-  return null;
+
+  try {
+    const { getActionManifestFromPostgres } = await import("@/lib/hub-resource-db/action-registry-pg");
+    return await getActionManifestFromPostgres(id);
+  } catch {
+    return null;
+  }
 }
 
 /** Agent execution lookup — unpublished / disabled / deleted return null. */
@@ -175,7 +210,13 @@ export async function getExecutableAction(id: string): Promise<ActionManifest | 
   if (builtin) return structuredClone(builtin);
   const latest = await readJson<ActionManifest>(path.join(actionDir(id), "latest.json"));
   const parsed = latest ? validateActionManifest(latest) : null;
-  return parsed?.ok ? parsed.manifest : null;
+  if (parsed?.ok) return parsed.manifest;
+  try {
+    const { getActionManifestFromPostgres } = await import("@/lib/hub-resource-db/action-registry-pg");
+    return await getActionManifestFromPostgres(id);
+  } catch {
+    return null;
+  }
 }
 
 export async function publishAction(manifest: ActionManifest): Promise<void> {

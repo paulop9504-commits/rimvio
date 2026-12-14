@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -33,6 +34,8 @@ export type ExecuteOptions = {
   /** Prefer dry-run (default). Real OS shutdown needs allowRealShutdown + env. */
   dryRun?: boolean;
   allowRealShutdown?: boolean;
+  /** Real mspaint OS interact — needs allowRealDesktop + RIMVIO_ALLOW_REAL_DESKTOP=1. */
+  allowRealDesktop?: boolean;
   injectFailureOnce?: boolean;
   recordUsage?: boolean;
   /** Soft timeout for fixture/runOnce work. Default 30_000. */
@@ -40,6 +43,13 @@ export type ExecuteOptions = {
   /** Same key + actionId returns the prior ExecutionRecord (duplicate prevention). */
   idempotencyKey?: string;
 };
+
+const executeOptionsStore = new AsyncLocalStorage<ExecuteOptions>();
+
+/** Registered handlers may read current ExecuteOptions (dry-run / desktop gates). */
+export function getCurrentExecuteOptions(): ExecuteOptions {
+  return executeOptionsStore.getStore() ?? {};
+}
 
 let runtimeDispatchCount = 0;
 
@@ -782,7 +792,9 @@ export async function executeAction(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      last = await withTimeout(runOnce(manifest, input, executionId, options), timeoutMs, "action runtime");
+      last = await executeOptionsStore.run(options, () =>
+        withTimeout(runOnce(manifest, input, executionId, options), timeoutMs, "action runtime"),
+      );
     } catch (error) {
       timeoutError = error instanceof Error ? error.message : "runtime error";
       last = {

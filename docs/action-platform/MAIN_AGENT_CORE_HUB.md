@@ -170,7 +170,18 @@ Shipped **in place** (no `src/agent/`, no new Runtime):
 | PG Action dual-write | ✅ `syncActionManifestToPostgres` on publish · **live BLOCKED** (project INACTIVE) |
 | Tests | ✅ `scripts/test-agent-phase2-adapters.ts` |
 
-**Still deferred:** real OS Paint automation · free-form code sandbox · PG live list/get SSOT.
+**Still deferred (pre-P3):** real OS Paint automation · free-form code sandbox · PG live list/get SSOT.
+
+## Phase 3 status (2026-12-14 Asia/Seoul)
+
+| Item | Status |
+|---|---|
+| Paint OS interact | ✅ `windows-paint.ts` — dry-run default; real = `allowRealDesktop` + `RIMVIO_ALLOW_REAL_DESKTOP=1` → BMP + mspaint.exe |
+| Code sandbox | ✅ `code-sandbox.ts` + Hub `utility.code-sandbox` (vm, forbid require/fs/process) |
+| PG Action list/get | ✅ `action-registry-pg.ts` wired into registry; **live BLOCKED** (INACTIVE / no service_role) — file fallback |
+| Tests | ✅ `scripts/test-agent-phase3-paint-sandbox-pg.ts` |
+
+**Honest gap:** Supabase project still INACTIVE — PG SSOT cannot be live-verified until billing restore + service_role.
 
 ## 8. Cursor implementation prompts (copy)
 

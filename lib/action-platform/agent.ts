@@ -34,9 +34,11 @@ export type ProductAgentOptions = {
   allowActionExecute?: boolean;
   /** User explicitly confirmed destructive Action (e.g. shutdown). */
   confirmDestructive?: boolean;
-  /** Default true for shutdown. Real OS power-off needs allowRealShutdown + env. */
+  /** Default true for shutdown/desktop. Real OS needs allow* + env gates. */
   dryRun?: boolean;
   allowRealShutdown?: boolean;
+  /** Real mspaint OS interact — needs RIMVIO_ALLOW_REAL_DESKTOP=1. */
+  allowRealDesktop?: boolean;
   /** Merge Local Hub into Discovery (Desktop / local-first). SaaS leaves unset/false. */
   includeLocalHub?: boolean;
   environment?: "saas" | "desktop" | "local_first";
@@ -526,6 +528,7 @@ async function runProductAgentBody(
     confirmDestructive: options.confirmDestructive,
     dryRun: options.dryRun,
     allowRealShutdown: options.allowRealShutdown,
+    allowRealDesktop: options.allowRealDesktop,
   };
 
   let ran = await executeCompositionPlan(composition, execOptions);

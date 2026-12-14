@@ -61,7 +61,20 @@ export {
   DESKTOP_PAINT_DRAW_ACTION_ID,
   buildDesktopPaintDrawManifest,
   installDesktopPaintDrawHubPackage,
+  CODE_SANDBOX_ACTION_ID,
+  buildCodeSandboxManifest,
+  installCodeSandboxHubPackage,
 } from "@/lib/action-platform/hub-packages";
+export {
+  runCodeSandbox,
+  assertSandboxSource,
+} from "@/lib/action-platform/code-sandbox";
+export {
+  resolvePaintMode,
+  runWindowsPaint,
+  buildPaintBmp,
+  buildPaintSvg,
+} from "@/lib/action-platform/windows-paint";
 export {
   parseIntent,
   discoverHubActions,

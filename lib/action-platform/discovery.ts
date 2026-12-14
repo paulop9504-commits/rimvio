@@ -98,6 +98,12 @@ export function parseIntent(utterance: string): IntentPlan {
     outputs.push("analysis");
     successCriteria.push("analysis_output_verified");
   }
+  if (/코드\s*실행|샌드박스|javascript|js\s*코드|계산식/i.test(utterance)) {
+    tasks.push("샌드박스 코드 실행");
+    needs.push("code_sandbox", "compute");
+    outputs.push("analysis");
+    successCriteria.push("sandbox_result_accepted");
+  }
   // Desktop drawing capability Need — never invent paint.draw_rocket Action id.
   if (
     /그림판|microsoft\s*paint|\bpaint\b/i.test(utterance) ||
@@ -302,6 +308,15 @@ function rankCatalog(
         action.intent.includes("desktop_drawing") ||
         action.intent.includes("desktop");
       if (!desktopHit) continue;
+    }
+    if (intent.needs.includes("code_sandbox")) {
+      const codeHit =
+        tags.includes("sandbox") ||
+        tags.includes("code") ||
+        action.intent.includes("code_sandbox");
+      if (!codeHit) continue;
+      score += 8;
+      reasons.push("need:code_sandbox");
     }
 
     // bag-hash embedding re-ranks only — never invents a hit alone (false positives otherwise)

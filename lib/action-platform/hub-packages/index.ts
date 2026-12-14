@@ -8,3 +8,8 @@ export {
   buildDesktopPaintDrawManifest,
   installDesktopPaintDrawHubPackage,
 } from "@/lib/action-platform/hub-packages/desktop-paint-draw";
+export {
+  CODE_SANDBOX_ACTION_ID,
+  buildCodeSandboxManifest,
+  installCodeSandboxHubPackage,
+} from "@/lib/action-platform/hub-packages/code-sandbox";
