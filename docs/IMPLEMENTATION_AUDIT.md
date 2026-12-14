@@ -30,7 +30,7 @@ See also product audit canvas. Classification:
 - **PARTIAL (P2):** Studio Explore rail, ⌘K search API, Validation/Evidence/Publish Gate/Versions/Dependencies/Deployments panels
 - **COMPLETE (P3 #4):** Studio Composer free-form DAG graph (add/connect/delete/drag, validate, dry-run)
 - **COMPLETE (P3):** `/hub/creator/*` local native (iframe removed)
-- **PARTIAL (P4 smoke):** `e2e/hub-creator-studio-smoke.spec.ts` — Creator/Hub/Studio/Agent page smoke (not full 11-scenario vertical)
+- **PARTIAL (P4 smoke + vertical):** `e2e/hub-creator-studio-smoke.spec.ts` + `e2e/hub-studio-vertical.spec.ts` — file SSOT API vertical (publish→discover→agent) + Studio Ontology/Composer/Simulation MISSING honesty (not full 11-scenario)
 - **MISSING:** `/field` page (sheet only)
 
 ## Agent
@@ -61,7 +61,7 @@ Do **not** delete file catalogs. Dual-write Hub resources to Postgres when `SUPA
 - Composition: DAG cycle check only (`lib/resource-composition/dag.ts`) — no fake execution
 - Agent shop path uses Discovery scoring; still recommend-only
 
-**Postgres live apply (#8):** attempted 2026-12-14 Asia/Seoul. Project `qbvvtzccmiufxgwehdnx` is **INACTIVE** (restore → 402 unpaid invoices). File SSOT + dual-write code remain; run `npm run db:check-hub-pg` then `npm run db:apply:hub` after restore.
+**Postgres live apply (#8):** attempted 2026-12-14 Asia/Seoul. Project `qbvvtzccmiufxgwehdnx` is **INACTIVE** (restore → 402 unpaid invoices). **User deferred Vercel + Supabase** (unpaid) — do not retry cloud apply/deploy until re-enabled. File SSOT is the only runtime. `npm run db:check-hub-pg` / `db:apply:hub` stay for later.
 
 ## P1 delivered
 

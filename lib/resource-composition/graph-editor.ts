@@ -1,4 +1,4 @@
-import { newId } from "@/lib/action-platform/store";
+import { newId } from "@/lib/action-platform/ids";
 import type { CompositionPlan, CompositionStep, IoMapping } from "@/lib/resource-composition/types";
 import { validateCompositionPlan } from "@/lib/resource-composition/validate";
 

@@ -377,6 +377,7 @@
     "test:kakao-share": "npx tsx scripts/test-kakao-share.ts",
     "test:launch-prep": "npx tsx scripts/test-launch-prep.ts",
     "test:e2e": "playwright test",
+    "test:e2e:hub-smoke": "playwright test --config=playwright.smoke.config.ts",
     "test:all": "npm test && npm run test:e2e",
     "store:screenshots": "npx tsx scripts/capture-store-screenshots.ts",
     "brand:svgs": "node scripts/generate-brand-svgs.mjs",

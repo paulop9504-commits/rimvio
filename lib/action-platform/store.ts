@@ -1,6 +1,6 @@
-import { randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+export { newId } from "@/lib/action-platform/ids";
 
 export function platformRoot(): string {
   const override = process.env.ACTION_PLATFORM_ROOT;
@@ -9,10 +9,6 @@ export function platformRoot(): string {
 
 export async function ensureDir(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
-}
-
-export function newId(prefix: string): string {
-  return `${prefix}_${randomBytes(6).toString("hex")}`;
 }
 
 export function safeSegment(id: string): string {

@@ -3,7 +3,10 @@ import { defineConfig } from "@playwright/test";
 /** Against an already-running Next server (default :3000). No webServer spawn. */
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: "**/hub-creator-studio-smoke.spec.ts",
+  testMatch: [
+    "**/hub-creator-studio-smoke.spec.ts",
+    "**/hub-studio-vertical.spec.ts",
+  ],
   fullyParallel: false,
   retries: 0,
   workers: 1,
