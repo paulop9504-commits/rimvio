@@ -203,6 +203,23 @@ export type ProductAgentRun = {
   }>;
   artifacts: Array<{ executionId: string; fileName: string; href: string }>;
   evidenceIds: string[];
+  /** ADR-045 — Hub Agent entered One Agent Runtime spine. */
+  spineEntered?: boolean;
+  spineContextEventId?: string;
+  /** A2 — structured Hub gap when no executable Action (never invent ids). */
+  capabilityNeed?: {
+    goal: string;
+    tasks: string[];
+    needs: string[];
+    preferredRoles: string[];
+    suggestedResource: {
+      intent: string;
+      domain: string;
+      role: string;
+      requiredOutputs: string[];
+      inputHints: string[];
+    };
+  };
   /** Verified Data Pool citations — never LLM-invented numerics. */
   dataPool?: {
     entityId: string | null;

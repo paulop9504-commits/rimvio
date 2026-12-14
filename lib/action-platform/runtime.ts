@@ -583,6 +583,20 @@ export async function recordCapabilityMiss(input: {
   deployment: string;
   reason: string;
   adapter?: ActionManifest["runtimeRequirements"]["adapter"];
+  /** Structured Hub gap — Creator registration hints (A2). */
+  capabilityNeed?: {
+    goal: string;
+    tasks: string[];
+    needs: string[];
+    preferredRoles: string[];
+    suggestedResource: {
+      intent: string;
+      domain: string;
+      role: string;
+      requiredOutputs: string[];
+      inputHints: string[];
+    };
+  };
 }): Promise<string> {
   const createdAt = new Date().toISOString();
   const evidenceId = newId("evd");
@@ -596,9 +610,29 @@ export async function recordCapabilityMiss(input: {
     finishedAt: createdAt,
     runtime: { adapter: input.adapter ?? "fixture", network: false },
     dataMode: "fixture",
-    input: { utterance: input.utterance.slice(0, 240), deployment: input.deployment },
-    output: { accepted: false, status: "not_dispatched", message: input.reason },
-    checks: [{ rule: "hub_deployment", passed: false, detail: input.reason }],
+    input: {
+      utterance: input.utterance.slice(0, 240),
+      deployment: input.deployment,
+      capabilityNeed: input.capabilityNeed ?? null,
+    },
+    output: {
+      accepted: false,
+      status: "not_dispatched",
+      message: input.reason,
+      capabilityNeed: input.capabilityNeed ?? null,
+    },
+    checks: [
+      { rule: "hub_deployment", passed: false, detail: input.reason },
+      ...(input.capabilityNeed
+        ? [
+            {
+              rule: "capability_schema_hint",
+              passed: false,
+              detail: `suggested intent=${input.capabilityNeed.suggestedResource.intent} role=${input.capabilityNeed.suggestedResource.role}`,
+            },
+          ]
+        : []),
+    ],
     verified: false,
     outcome: "failed",
     failureReason: input.reason,

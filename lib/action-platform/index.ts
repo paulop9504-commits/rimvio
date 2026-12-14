@@ -51,6 +51,8 @@ export {
 export type { RegisteredActionHandler } from "@/lib/action-platform/runtime-handlers";
 export { runProductAgent } from "@/lib/action-platform/agent";
 export type { ProductAgentOptions } from "@/lib/action-platform/agent";
+export { buildCapabilityNeedHint } from "@/lib/action-platform/capability-miss";
+export type { CapabilityNeedHint } from "@/lib/action-platform/capability-miss";
 export { parseIntent, discoverHubActions, discoverInactiveActions, isShutdownUtterance } from "@/lib/action-platform/discovery";
 export {
   buildDiscoveryDocument,

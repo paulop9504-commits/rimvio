@@ -179,44 +179,94 @@ export async function executeCompositionPlan(
       continue;
     }
 
-    const shaped = shapeInputForAction(action, plan.utterance, priorOutputs);
-    if (step.permission.requiresConfirmation) {
-      shaped.input.confirmation = options.confirmDestructive === true;
+    const runOnce = async (
+      target: NonNullable<typeof action>,
+      targetId: string,
+      altUsed: string | null,
+    ) => {
+      const shaped = shapeInputForAction(target, plan.utterance, priorOutputs);
+      if (step.permission.requiresConfirmation) {
+        shaped.input.confirmation = options.confirmDestructive === true;
+      }
+
+      const schema = validateActionInput(target, shaped.input);
+      if (!schema.ok) {
+        return {
+          kind: "schema" as const,
+          errors: schema.errors,
+          altUsed,
+          targetId,
+        };
+      }
+
+      const destructive = target.permissions.some((p) => p.destructive);
+      const networkOk =
+        target.runtimeRequirements.network &&
+        !destructive &&
+        target.permissions.every((p) => p.risk !== "critical");
+
+      const execution = await executeAction(target, shaped.input, {
+        actorId,
+        recordUsage: true,
+        approvedNetwork: networkOk ? true : undefined,
+        approvedDestructive: destructive ? options.confirmDestructive === true : undefined,
+        dryRun: options.dryRun,
+        allowRealShutdown: options.allowRealShutdown,
+        idempotencyKey: `${plan.planId}:${targetId}:${JSON.stringify(shaped.input)}:${options.dryRun !== false}`,
+      });
+
+      return {
+        kind: "ran" as const,
+        execution,
+        altUsed,
+        targetId,
+        target,
+      };
+    };
+
+    let result = await runOnce(action, actionId, usedAlternative);
+
+    // A3: after verify fail, re-dispatch once via alternative_to (never invent ids).
+    if (
+      result.kind === "ran" &&
+      !(
+        result.execution.verified &&
+        (result.execution.artifactFileName || result.execution.output.accepted === true)
+      ) &&
+      !usedAlternative
+    ) {
+      const alts = step.recovery.alternativeResourceIds.length
+        ? step.recovery.alternativeResourceIds
+        : await findAlternativeResourceIds(step.resourceId);
+      for (const alt of alts) {
+        if (alt === actionId) continue;
+        const candidate = await getExecutableAction(alt);
+        if (!candidate) continue;
+        result = await runOnce(candidate, alt, alt);
+        usedAlternative = alt;
+        actionId = alt;
+        action = candidate;
+        break;
+      }
     }
 
-    const schema = validateActionInput(action, shaped.input);
-    if (!schema.ok) {
+    if (result.kind === "schema") {
       schemaFailed = true;
       blocked = true;
       stepResults.push({
         stepId: step.stepId,
-        resourceId: actionId,
+        resourceId: result.targetId,
         status: "failed",
         executionId: null,
         evidenceId: null,
-        failureReason: `schema: ${schema.errors.join("; ")}`,
-        usedAlternative,
+        failureReason: `schema: ${result.errors.join("; ")}`,
+        usedAlternative: result.altUsed,
       });
       continue;
     }
 
-    const destructive = action.permissions.some((p) => p.destructive);
-    const networkOk =
-      action.runtimeRequirements.network &&
-      !destructive &&
-      action.permissions.every((p) => p.risk !== "critical");
-
-    const execution = await executeAction(action, shaped.input, {
-      actorId,
-      recordUsage: true,
-      approvedNetwork: networkOk ? true : undefined,
-      approvedDestructive: destructive ? options.confirmDestructive === true : undefined,
-      dryRun: options.dryRun,
-      allowRealShutdown: options.allowRealShutdown,
-      idempotencyKey: `${plan.planId}:${actionId}:${JSON.stringify(shaped.input)}:${options.dryRun !== false}`,
-    });
-
-    priorOutputs[action.id] = execution.output;
+    const { execution } = result;
+    priorOutputs[action!.id] = execution.output;
     executions.push({
       id: execution.id,
       actionId: execution.actionId,

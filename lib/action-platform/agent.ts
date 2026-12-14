@@ -1,8 +1,10 @@
+import { buildCapabilityNeedHint } from "@/lib/action-platform/capability-miss";
 import { discoverHubActions, discoverInactiveActions, parseIntent } from "@/lib/action-platform/discovery";
 import { runWithLocalHubPolicy } from "@/lib/action-platform/hybrid/local-hub";
 import { recordCapabilityMiss } from "@/lib/action-platform/runtime";
-import { newId } from "@/lib/action-platform/store";
+import { newId } from "@/lib/action-platform/ids";
 import type { Phase, ProductAgentRun } from "@/lib/action-platform/types";
+import { spineIngressFromLegacy } from "@/lib/workstream/spine-ingress-helpers";
 import {
   defaultMetricIdsForUtterance,
   extractEntityHint,
@@ -60,17 +62,38 @@ async function runProductAgentBody(
   const text = utterance.trim();
   const phases: Phase[] = [];
 
+  // B: One Agent Runtime ingress (ADR-045) — Hub execution stays Executor capability.
+  const spine = spineIngressFromLegacy({
+    source: "action-platform",
+    contextEventId: `hub-agent:${id}`,
+    utterance: text || utterance,
+    stage: "goal_state",
+    syncGoal: Boolean(text),
+    runJudgment: Boolean(text),
+  });
+  phases.push({
+    id: "spine",
+    label: "Agent Spine",
+    status: "done",
+    detail: `entered ${spine.source} · stage=${spine.stage}`,
+  });
+
   if (!text) {
     return {
       id,
       utterance,
       status: "failed",
       dataMode: "none",
-      phases: [{ id: "intent", label: "목표 분석", status: "failed", detail: "요청이 비어 있습니다." }],
+      phases: [
+        ...phases,
+        { id: "intent", label: "목표 분석", status: "failed", detail: "요청이 비어 있습니다." },
+      ],
       plan: [],
       executions: [],
       artifacts: [],
       evidenceIds: [],
+      spineEntered: true,
+      spineContextEventId: spine.contextEventId,
       message: "요청을 입력해 주세요.",
     };
   }
@@ -308,11 +331,12 @@ async function runProductAgentBody(
     }
 
     const blocked = blockedCapability ?? inactive[0];
+    const need = buildCapabilityNeedHint(text);
     const message = blocked
       ? blocked.deployment === "deleted"
         ? `Hub에서 「${blocked.action.name}」 기능이 삭제되어 실행할 수 없습니다. Runtime은 호출하지 않았습니다.`
         : `Hub에서 「${blocked.action.name}」 기능이 비활성화되어 실행할 수 없습니다. Runtime은 호출하지 않았습니다.`
-      : "Hub Registry에 이 요청을 수행할 Action이 없습니다. Studio 코드가 아니라 Hub를 검색했습니다.";
+      : need.messageKo;
     const evidenceId = await recordCapabilityMiss({
       utterance: text,
       actionId: blocked?.action.id ?? null,
@@ -320,12 +344,21 @@ async function runProductAgentBody(
       deployment: blocked?.deployment ?? "missing",
       reason: message,
       adapter: blocked?.action.runtimeRequirements.adapter,
+      capabilityNeed: {
+        goal: need.goal,
+        tasks: need.tasks,
+        needs: need.needs,
+        preferredRoles: need.preferredRoles,
+        suggestedResource: need.suggestedResource,
+      },
     });
     phases.push({
       id: "discover",
       label: "Hub 검색",
       status: "failed",
-      detail: blocked ? `${blocked.action.id}:${blocked.deployment}` : "일치하는 Action이 없습니다.",
+      detail: blocked
+        ? `${blocked.action.id}:${blocked.deployment}`
+        : `capability_miss intent=${need.suggestedResource.intent}`,
     });
     for (const phase of [
       ["compose", "조합"],
@@ -348,6 +381,15 @@ async function runProductAgentBody(
       artifacts: [],
       evidenceIds: [evidenceId],
       dataPool,
+      spineEntered: true,
+      spineContextEventId: spine.contextEventId,
+      capabilityNeed: {
+        goal: need.goal,
+        tasks: need.tasks,
+        needs: need.needs,
+        preferredRoles: need.preferredRoles,
+        suggestedResource: need.suggestedResource,
+      },
       message,
     };
   }
@@ -521,6 +563,8 @@ async function runProductAgentBody(
     artifacts: ran.artifacts,
     evidenceIds,
     dataPool,
+    spineEntered: true,
+    spineContextEventId: spine.contextEventId,
     composition: {
       planId: composition.planId,
       discoverySource: composition.discoverySource,

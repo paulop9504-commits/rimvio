@@ -1,0 +1,77 @@
+import { preferredRolesForUtterance } from "@/lib/action-platform/action-role";
+import { parseIntent } from "@/lib/action-platform/discovery";
+import type { ActionRole } from "@/lib/action-platform/types";
+
+export type CapabilityNeedHint = {
+  goal: string;
+  tasks: string[];
+  needs: string[];
+  preferredRoles: ActionRole[];
+  /** What a Creator should register — not an invented Action id. */
+  suggestedResource: {
+    intent: string;
+    domain: string;
+    role: ActionRole;
+    requiredOutputs: string[];
+    inputHints: string[];
+  };
+  messageKo: string;
+};
+
+/**
+ * Structured Hub gap report — Agent must not invent Action ids.
+ * Used by recordCapabilityMiss + agent discover-fail path.
+ */
+export function buildCapabilityNeedHint(utterance: string): CapabilityNeedHint {
+  const intent = parseIntent(utterance);
+  const preferredRoles = preferredRolesForUtterance(utterance);
+  const role = preferredRoles[0] ?? "create";
+  const requiredOutputs: string[] = [];
+  if (/엑셀|xlsx|보고서|리포트/i.test(utterance)) requiredOutputs.push("xlsx");
+  if (/표|table|csv/i.test(utterance)) requiredOutputs.push("table");
+  if (/이미지|그림|png|jpg/i.test(utterance)) requiredOutputs.push("image");
+  if (requiredOutputs.length === 0) requiredOutputs.push("artifact");
+
+  const inputHints: string[] = [];
+  if (/삼성|종목|주가|기업/i.test(utterance)) inputHints.push("entity_or_ticker");
+  if (/기간|년|분기|10\s*년/i.test(utterance)) inputHints.push("period");
+  if (/이동평균|지표|수익률/i.test(utterance)) inputHints.push("indicators");
+  if (inputHints.length === 0) inputHints.push("query");
+
+  const domain =
+    intent.needs.find((n) => ["commerce", "research", "financial", "system"].includes(n)) ??
+    intent.needs[0] ??
+    "general";
+
+  const suggestedIntent =
+    intent.needs.includes("price") || intent.needs.includes("commerce")
+      ? "price_compare_or_shop"
+      : intent.needs.includes("system_shutdown")
+        ? "system_shutdown"
+        : intent.needs.includes("market_data") || intent.needs.includes("research")
+          ? "market_research_report"
+          : "generic_task_completion";
+
+  const roleLine = preferredRoles.length > 0 ? preferredRoles.join("|") : role;
+  const messageKo = [
+    "Hub Registry에 이 요청을 수행할 실행 가능 Action이 없습니다.",
+    `필요 능력 힌트: domain=${domain} role=${roleLine} outputs=${requiredOutputs.join(",")}`,
+    `등록 제안 intent=${suggestedIntent} (Core에 하드코딩하지 말고 Studio→Hub Publish).`,
+    "Runtime은 호출하지 않았습니다.",
+  ].join(" ");
+
+  return {
+    goal: intent.goal,
+    tasks: intent.tasks,
+    needs: intent.needs,
+    preferredRoles,
+    suggestedResource: {
+      intent: suggestedIntent,
+      domain,
+      role,
+      requiredOutputs,
+      inputHints,
+    },
+    messageKo,
+  };
+}

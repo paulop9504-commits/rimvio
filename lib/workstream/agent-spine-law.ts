@@ -21,6 +21,8 @@ export const SPINE_LEGACY_INGRESS = [
   "context-run",
   "workstream",
   "engine",
+  /** Hub Product Agent (`runProductAgent`) — Discover→Compose→Runtime under One Runtime. */
+  "action-platform",
 ] as const;
 
 export type SpineLegacyIngress = (typeof SPINE_LEGACY_INGRESS)[number];

@@ -130,6 +130,8 @@ async function main(): Promise<void> {
     });
     assert.ok(agent.composition?.planId);
     assert.ok(agent.composition?.evidenceId);
+    assert.equal(agent.spineEntered, true);
+    assert.ok(agent.phases.some((p) => p.id === "spine"));
     assert.ok(agent.phases.some((p) => p.id === "resource_discover"));
     assert.ok(agent.phases.some((p) => p.id === "compose"));
     assert.ok(agent.evidenceIds.length >= 1);

@@ -133,13 +133,13 @@ Paint rocket demo = Hub Actions (`desktop.*`) + Desktop adapter — **Core에 �
 
 | Phase | Deliverable | Done when |
 |---|---|---|
-| **A0** | This doc + `ActionRole` on Manifest | validate + builtins tagged |
-| **A1** | Discovery ranks by role + schema + quality | no name-only execute |
-| **A2** | Capability miss → structured “needed schema” evidence | honest gap report |
-| **A3** | Recovery: alternative_to re-dispatch once | file evidence |
-| **A4** | One new Hub Action without Core id hardcode | HUB_EXTENSIBILITY_E2E green |
-| **B** | `runProductAgent` → spine ingress | ADR-045 single door |
-| **C** | Postgres dual-write live | after Supabase restore |
+| **A0** | This doc + `ActionRole` on Manifest | ✅ validate + builtins tagged |
+| **A1** | Discovery ranks by role + schema + quality | ✅ role boost (empty preferred when no signal) |
+| **A2** | Capability miss → structured “needed schema” evidence | ✅ `capability-miss.ts` + Evidence `capabilityNeed` |
+| **A3** | Recovery: alternative_to re-dispatch once | ✅ post-verify once in `executeCompositionPlan` |
+| **A4** | One new Hub Action without Core id hardcode | ✅ HUB_EXTENSIBILITY_E2E green |
+| **B** | `runProductAgent` → spine ingress | ✅ `SPINE_LEGACY_INGRESS` + `spineIngressFromLegacy("action-platform")` |
+| **C** | Postgres dual-write live | after Supabase restore (deferred) |
 | **D** | Desktop Interact Action (Paint) | separate Hub package |
 
 ## 8. Cursor implementation prompts (copy)
