@@ -1,4 +1,5 @@
 import { listHubResourcesFromPostgres } from "@/lib/hub-resource-db/sync";
+import { isPublicDiscoverable } from "@/lib/platform-security/visibility";
 import { listUnifiedResources } from "@/lib/unified-resource/store";
 import { listResources } from "@/lib/resource-pools/catalog";
 import {
@@ -67,10 +68,14 @@ export async function searchHubResources(utterance: string): Promise<{
   }
 
   const wanted = new Set(types);
-  const filtered =
-    wanted.size === 0
-      ? candidates
-      : candidates.filter((row) => wanted.has(row.resourceType as never) || wanted.size === 0);
+  const filtered = candidates.filter((row) => {
+    // Mirror RLS: Discovery never surfaces private/draft rows to the Agent.
+    if (!isPublicDiscoverable({ status: row.status, visibility: row.visibility })) {
+      return false;
+    }
+    if (wanted.size === 0) return true;
+    return wanted.has(row.resourceType as never);
+  });
 
   const hits = filtered
     .map((row) => scoreCandidate(utterance, row))

@@ -16,6 +16,7 @@
 | Postgres 079/080 | `action_platform_*`, `dp_*` | **Not wired** in app stores | MISSING (schema only) |
 | Postgres 077 agent_platform_* | capabilities / goal_state | PARTIAL (durable-store when service role) | PARTIAL |
 | Auth / RLS | peers, market, vault, etc. | Globe/consumer | COMPLETE for those domains |
+| Hub platform RLS (P4) | 081–083 deny-by-default · Discovery visibility · publish actor guard | Hub / Data Pool / Action | COMPLETE (SQL + file guards; live PG apply = #8) |
 | pgvector | no migration enables it | Hub semantic search | MISSING |
 
 ## Routes (selected)

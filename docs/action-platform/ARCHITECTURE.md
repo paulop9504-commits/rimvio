@@ -16,7 +16,7 @@ The repo is already one Next.js 16 app with Supabase auth, guest-first access, a
 | Supabase auth, guest shell | File store at `data/action-platform` (gitignored) |
 | `hub-bridge` proxy to the separate Hub origin | Local Hub registry the Agent can execute |
 
-`supabase/migrations/077_action_platform.sql` is the Postgres shape. It is not applied. The running product reads and writes the file store. Row level security in that migration is deny-by-default.
+`supabase/migrations/077_action_platform.sql` / `079`–`083` are the Postgres shape. They may be unapplied locally. The running product reads and writes the file store. Row level security is deny-by-default; `083_hub_platform_rls_harden.sql` revokes anon access, service-role-only evidence/executions, and authenticated DML on hub tables. File Discovery mirrors published public|unlisted visibility.
 
 ## Loop
 

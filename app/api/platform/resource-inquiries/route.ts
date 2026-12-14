@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assertInquiryListScoped } from "@/lib/platform-security/actor-guard";
 import { createInquiry, listInquiries } from "@/lib/unified-resource/engage-store";
 import type { ResourceInquiryStatus } from "@/lib/unified-resource/engage-types";
 
@@ -11,6 +12,13 @@ export async function GET(request: Request) {
   const inquirerId = url.searchParams.get("inquirerId") ?? undefined;
   const creatorId = url.searchParams.get("creatorId") ?? undefined;
   const status = url.searchParams.get("status") as ResourceInquiryStatus | null;
+  const scope = assertInquiryListScoped({ resourceId, inquirerId, creatorId });
+  if (!scope.ok) {
+    return NextResponse.json(
+      { ok: false, reason: scope.reason, message: "resourceId|inquirerId|creatorId required" },
+      { status: 400 },
+    );
+  }
   const inquiries = await listInquiries({
     resourceId,
     inquirerId,

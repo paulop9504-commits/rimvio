@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assertActorOwns } from "@/lib/platform-security/actor-guard";
 import { getUnifiedResource } from "@/lib/unified-resource/store";
 import { publishUnifiedResource } from "@/lib/unified-resource/pipeline";
 
@@ -13,8 +14,16 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (body.approved !== true) {
     return NextResponse.json({ ok: false, message: "approved:true required" }, { status: 400 });
   }
+  const actorId = body.actorId?.trim();
+  if (!actorId) {
+    return NextResponse.json({ ok: false, message: "actorId required" }, { status: 400 });
+  }
+  const ownership = assertActorOwns({ actorId, ownerId: existing.creatorId, allowSystem: true });
+  if (!ownership.ok) {
+    return NextResponse.json({ ok: false, reason: ownership.reason }, { status: 403 });
+  }
   try {
-    const resource = await publishUnifiedResource(existing, body.actorId ?? existing.creatorId);
+    const resource = await publishUnifiedResource(existing, actorId);
     return NextResponse.json({ ok: true, resource });
   } catch (error) {
     return NextResponse.json(
