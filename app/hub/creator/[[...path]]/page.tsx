@@ -1,11 +1,11 @@
-import { CreatorHubEmbed } from "@/components/hub/creator-hub-embed";
+import { CreatorNativeShell } from "@/components/hub/creator/CreatorNativeShell";
 
 type PageProps = {
   params: Promise<{ path?: string[] }>;
 };
 
-/** Creator Hub — hub.rimvio.com을 rimvio.com 사이드바 안에 embed */
-export default async function CreatorHubEmbedPage({ params }: PageProps) {
+/** Local Creator Hub — no hub.rimvio.com iframe. */
+export default async function CreatorHubNativePage({ params }: PageProps) {
   const { path } = await params;
-  return <CreatorHubEmbed segments={path} />;
+  return <CreatorNativeShell segments={path} />;
 }

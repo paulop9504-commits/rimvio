@@ -25,7 +25,7 @@ See also product audit canvas. Classification:
 - **PARTIAL:** `/hub` (Dev Hub), `/hub/data`, `/platform/hub`, Formula/Ontology tabs
 - **MOCK / shell:** Studio Simulation engine (explicit MISSING)
 - **PARTIAL (P2):** Studio Explore rail, ⌘K search API, Validation/Evidence/Publish Gate/Versions/Dependencies/Deployments panels, Composer plan via Composition API
-- **BROKEN / fragile:** `/hub/creator/*` iframe → `hub.rimvio.com`
+- **COMPLETE (P3 start):** `/hub/creator/*` local native (iframe removed)
 - **MISSING:** `/field` page (sheet only)
 
 ## Agent

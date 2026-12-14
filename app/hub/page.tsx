@@ -6,7 +6,7 @@ export const metadata = {
   description: "Teach Rimvio new abilities",
 };
 
-/** Creator Hub 진입 (실제 Hub는 hub.rimvio.com). Experience OS는 /hub/create. */
+/** Dev Hub home. Creator native = /hub/creator. Experience OS = /hub/create. */
 export default function HubPage() {
   return (
     <div>

@@ -13,15 +13,16 @@ export const copyEn: Copy = {
   hubCreator: {
     ingressEyebrow: "Creator Hub",
     ingressTitle: "Domain learn · test · publish",
-    ingressLead: "Teach sites, pass Test Lab, publish releases — the Creator pipeline.",
-    openCreator: "Open Creator Hub",
-    sidebarSection: "Creator Hub (hub.rimvio.com)",
+    ingressLead:
+      "Create, validate, and publish Hub resources locally. The external hub.rimvio.com iframe is not used.",
+    openCreator: "Open Creator",
+    sidebarSection: "Creator Hub (local)",
     localWorkbench: "Local workbench",
-    localWorkbenchHint: "Experience OS on rimvio.com — separate from Creator Hub",
-    openNewTab: "Open in new tab",
+    localWorkbenchHint: "My Resources · Studio · Reality Data on rimvio.com",
+    openNewTab: "External Hub (optional)",
     embedTitle: "Creator Hub",
-    embedHint: "If embed fails,",
-    embedHintLink: "see hub guide",
+    embedHint: "If you still need the external site,",
+    embedHintLink: "see guide",
   },
   product: {
     definition: NORTH_STAR.platformDefinitionEn,

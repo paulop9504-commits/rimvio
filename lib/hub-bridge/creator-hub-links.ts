@@ -1,32 +1,36 @@
 /**
- * Creator Hub (도메인 학습 · 시험 · 게시) — rimvio-agent-and-hub on hub.rimvio.com.
- * rimvio.com에서는 `/hub/creator/*` embed; Experience OS는 `/hub/create`.
+ * Creator Hub nav — local `/hub/creator/*` native surfaces (no iframe).
+ * External hub.rimvio.com URLs remain available as optional deep links only.
  */
 
+import { CREATOR_NATIVE_NAV } from "@/lib/hub-creator/native-sections";
 import { resolveHubPublicOrigin } from "@/lib/hub-bridge/hub-origin";
 
 export type CreatorHubLink = {
   readonly id: string;
-  /** Path on hub.rimvio.com */
+  /** Legacy path on hub.rimvio.com (optional external) */
   readonly path: string;
   readonly labelKo: string;
-  /** Same-origin embed under rimvio.com */
+  /** Same-origin native route under rimvio.com */
   readonly embedHref: string;
 };
 
-export const CREATOR_HUB_LINKS: readonly CreatorHubLink[] = [
-  { id: "creator", path: "/creator", labelKo: "만들기", embedHref: "/hub/creator" },
-  { id: "learn", path: "/creator/learn", labelKo: "도메인 학습", embedHref: "/hub/creator/learn" },
-  { id: "test", path: "/creator/test", labelKo: "시험", embedHref: "/hub/creator/test" },
-  { id: "published", path: "/creator/published", labelKo: "게시함", embedHref: "/hub/creator/published" },
-  { id: "registry", path: "/registry", labelKo: "자산·분류", embedHref: "/hub/creator/view/registry" },
-  { id: "runs", path: "/runs", labelKo: "실행 기록", embedHref: "/hub/creator/view/runs" },
-] as const;
+export const CREATOR_HUB_LINKS: readonly CreatorHubLink[] = CREATOR_NATIVE_NAV.map((row) => ({
+  id: row.id,
+  path:
+    row.id === "registry"
+      ? "/registry"
+      : row.id === "runs"
+        ? "/runs"
+        : row.id === "home"
+          ? "/creator"
+          : `/creator/${row.id}`,
+  labelKo: row.labelKo,
+  embedHref: row.href,
+}));
 
 export function resolveHubPathFromEmbedSegments(segments: readonly string[] | undefined): string {
-  if (!segments?.length) {
-    return "/creator";
-  }
+  if (!segments?.length) return "/creator";
   if (segments[0] === "view") {
     const tail = segments.slice(1).join("/");
     return tail ? `/${tail}` : "/registry";
@@ -34,6 +38,7 @@ export function resolveHubPathFromEmbedSegments(segments: readonly string[] | un
   return `/creator/${segments.join("/")}`;
 }
 
+/** Optional external URL — do not use as primary UI (iframe removed). */
 export function buildCreatorHubUrl(path: string): string {
   const origin = resolveHubPublicOrigin();
   const p = path.startsWith("/") ? path : `/${path}`;
