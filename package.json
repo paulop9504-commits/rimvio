@@ -54,6 +54,7 @@
     "test:studio-quality": "npx tsx scripts/test-studio-quality.ts",
     "test:hub-creator-native": "npx tsx scripts/test-hub-creator-native.ts",
     "test:ontology-mutate": "npx tsx scripts/test-ontology-mutate.ts",
+    "test:composition-graph-editor": "npx tsx scripts/test-composition-graph-editor.ts",
     "test:hub-extensibility": "npx tsx scripts/test-hub-extensibility-e2e.ts",
     "test:local-hub-invoke": "npx tsx scripts/test-local-hub-invoke.ts",
     "test:hybrid-platform": "npx tsx scripts/test-hybrid-platform.ts",

@@ -5,9 +5,9 @@ import { CodeEditor } from "@/components/action-platform/studio/editor/CodeEdito
 import { DataWorkspaceStudio } from "@/components/action-platform/studio/workspace/DataWorkspace";
 import { OntologyWorkspace } from "@/components/action-platform/studio/workspace/OntologyWorkspace";
 import { SchemaMapperWorkspace } from "@/components/action-platform/studio/workspace/SchemaMapperWorkspace";
+import { ComposerWorkspace } from "@/components/action-platform/studio/workspace/ComposerWorkspace";
 import type { WorkspaceKind } from "@/components/action-platform/studio/types/studio-ui";
 import type { ResourcePassport } from "@/lib/resource-pools/types";
-import type { CompositionPlan } from "@/lib/resource-composition/types";
 
 export function WorkspaceSurface({
   kind,
@@ -44,7 +44,7 @@ export function WorkspaceSurface({
     return <SimulationWorkspace resource={resource} />;
   }
   if (kind === "composer") {
-    return <ComposerWorkspace resource={resource} />;
+    return <ComposerWorkspace resource={resource} projectId={projectId} />;
   }
   if (kind === "action") {
     return (
@@ -161,115 +161,6 @@ function SimulationWorkspace({ resource }: { resource: ResourcePassport | null }
         <li>Engine: not shipped</li>
         <li>Use Composer + Main Agent Runtime for real execution plans</li>
       </ul>
-    </PanelShell>
-  );
-}
-
-function ComposerWorkspace({ resource }: { resource: ResourcePassport | null }) {
-  const [utterance, setUtterance] = useState(
-    resource ? `${resource.name} 연결해서 실행 계획 세워줘` : "삼성전자 주가 분석해서 엑셀로 만들어줘",
-  );
-  const [plan, setPlan] = useState<CompositionPlan | null>(null);
-  const [validation, setValidation] = useState<{ ok: boolean; errors: string[] } | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  async function previewPlan(execute: boolean) {
-    setPending(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const response = await fetch("/api/platform/resource-composition", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ utterance, execute, dryRun: true }),
-      });
-      const json = (await response.json()) as {
-        ok: boolean;
-        plan?: CompositionPlan;
-        validation?: { ok: boolean; errors: string[] };
-        message?: string;
-        evidenceId?: string;
-      };
-      if (!json.plan) throw new Error(json.message ?? "composition failed");
-      setPlan(json.plan);
-      setValidation(json.validation ?? null);
-      setMessage(
-        execute
-          ? json.message ?? (json.evidenceId ? `evidence=${json.evidenceId}` : "executed")
-          : "plan only — Runtime not invoked",
-      );
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "composition failed");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <PanelShell
-      title="자원 연결 작업대"
-      subtitle="Discovery → Composition DAG 미리보기 (가짜 산출물 없음)"
-    >
-      <p className="text-xs text-zinc-400">
-        Hub Discovery + Composition Engine을 호출합니다. product/service는 invoke하지 않습니다.
-      </p>
-      {resource ? (
-        <p className="mt-2 text-[11px] text-zinc-500">
-          시드 노드: {resource.pool}:{resource.id}@{resource.version}
-        </p>
-      ) : null}
-      <textarea
-        value={utterance}
-        onChange={(event) => setUtterance(event.target.value)}
-        rows={3}
-        className="mt-3 w-full resize-none rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-zinc-200 outline-none"
-      />
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={pending || utterance.trim().length < 2}
-          onClick={() => void previewPlan(false)}
-          className="rounded-lg bg-violet-500/90 px-3 py-1.5 text-[11px] text-white disabled:opacity-40"
-        >
-          {pending ? "…" : "Compose plan"}
-        </button>
-        <button
-          type="button"
-          disabled={pending || utterance.trim().length < 2}
-          onClick={() => void previewPlan(true)}
-          className="rounded-lg border border-white/15 px-3 py-1.5 text-[11px] text-zinc-300 disabled:opacity-40"
-        >
-          Dry-run execute
-        </button>
-      </div>
-      {error ? <p className="mt-2 text-[11px] text-red-300">{error}</p> : null}
-      {message ? <p className="mt-2 text-[11px] text-emerald-300/90">{message}</p> : null}
-      {validation ? (
-        <p className="mt-2 text-[11px] text-zinc-500">
-          Validation: {validation.ok ? "ok" : validation.errors.join("; ")}
-        </p>
-      ) : null}
-      {plan ? (
-        <ol className="mt-3 space-y-2">
-          {plan.steps.map((step) => (
-            <li key={step.stepId} className="rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-[11px]">
-              <p className="text-zinc-200">
-                {step.stepId} · {step.title}
-              </p>
-              <p className="font-mono text-[10px] text-zinc-500">
-                {step.resourceType}:{step.resourceId} · {step.consumeMode} · g{step.parallelGroup}
-              </p>
-              <p className="text-zinc-600">
-                deps=[{step.dependsOn.join(", ") || "—"}] · {step.reason}
-              </p>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="mt-4 text-[11px] text-zinc-600">Compose plan을 실행하면 DAG 단계가 표시됩니다.</p>
-      )}
     </PanelShell>
   );
 }

@@ -25,7 +25,8 @@ See also product audit canvas. Classification:
 - **PARTIAL:** `/hub` (Dev Hub), `/hub/data`, `/platform/hub`, Formula tab
 - **COMPLETE (P3 #3):** Studio Ontology — SVG CRUD (add/edit/delete entity·relation, drag persist, validate, publish)
 - **MOCK / shell:** Studio Simulation engine (explicit MISSING)
-- **PARTIAL (P2):** Studio Explore rail, ⌘K search API, Validation/Evidence/Publish Gate/Versions/Dependencies/Deployments panels, Composer plan via Composition API
+- **PARTIAL (P2):** Studio Explore rail, ⌘K search API, Validation/Evidence/Publish Gate/Versions/Dependencies/Deployments panels
+- **COMPLETE (P3 #4):** Studio Composer free-form DAG graph (add/connect/delete/drag, validate, dry-run)
 - **COMPLETE (P3):** `/hub/creator/*` local native (iframe removed)
 - **PARTIAL (P4 smoke):** `e2e/hub-creator-studio-smoke.spec.ts` — Creator/Hub/Studio/Agent page smoke (not full 11-scenario vertical)
 - **MISSING:** `/field` page (sheet only)

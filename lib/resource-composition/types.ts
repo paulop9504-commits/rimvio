@@ -36,6 +36,8 @@ export type CompositionStep = {
   };
   parallelGroup: number;
   reason: string;
+  /** Studio graph editor layout (optional). */
+  position?: { x: number; y: number };
 };
 
 export type CompositionPlan = {

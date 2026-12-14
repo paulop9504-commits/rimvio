@@ -10,6 +10,17 @@ export { validateCompositionPlan, validateCompositionDag } from "@/lib/resource-
 export { composeFromDiscovery } from "@/lib/resource-composition/compose";
 export { executeCompositionPlan } from "@/lib/resource-composition/execute";
 export {
+  addCompositionStep,
+  connectCompositionSteps,
+  disconnectCompositionSteps,
+  emptyCompositionPlan,
+  ensurePlanLayout,
+  layoutCompositionSteps,
+  moveCompositionStep,
+  removeCompositionStep,
+  recomputeParallelGroups,
+} from "@/lib/resource-composition/graph-editor";
+export {
   writeCompositionEvidence,
   readCompositionEvidence,
   evidenceStubFromPlan,
