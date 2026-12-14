@@ -1,4 +1,5 @@
 import { createServiceRoleClient } from "@/lib/supabase/admin";
+import type { ActionManifest } from "@/lib/action-platform/types";
 import type { UnifiedResourceRecord } from "@/lib/unified-resource/types";
 import type { ResourcePassport } from "@/lib/resource-pools/types";
 import type { HubResourceRow } from "@/lib/hub-resource-db/types";
@@ -85,4 +86,62 @@ export async function listHubResourcesFromPostgres(filter?: {
   const { data, error } = await query;
   if (error) return null;
   return (data ?? []) as HubResourceRow[];
+}
+
+/**
+ * Dual-write Action Manifest → hub_resources (type=action).
+ * Never throws into product paths — files remain SSOT until Supabase is live.
+ */
+export async function syncActionManifestToPostgres(
+  manifest: ActionManifest,
+  deployment: "published" | "disabled" | "deleted" = "published",
+): Promise<{ ok: boolean; reason?: string }> {
+  if (!hubPostgresAvailable()) return { ok: false, reason: "supabase_unavailable" };
+  const client = createServiceRoleClient();
+  if (!client) return { ok: false, reason: "supabase_unavailable" };
+  const status =
+    deployment === "published" ? "published" : deployment === "disabled" ? "draft" : "archived";
+  const now = new Date().toISOString();
+  const { error } = await client.from("hub_resources").upsert(
+    {
+      file_key: manifest.id,
+      resource_type: "action",
+      pool: "action",
+      creator_id: manifest.metadata.creatorId,
+      title: manifest.name,
+      description: manifest.description,
+      status,
+      visibility: "public",
+      version: manifest.version,
+      payload: {
+        intent: manifest.intent,
+        role: manifest.role ?? null,
+        tags: manifest.tags,
+        adapter: manifest.runtimeRequirements.adapter,
+        inputSchema: manifest.inputSchema,
+        outputSchema: manifest.outputSchema,
+      },
+      verification_status: "passed",
+      purpose: `action:${manifest.intent}`,
+      published_at: status === "published" ? now : null,
+      updated_at: now,
+    },
+    { onConflict: "file_key" },
+  );
+  if (error) return { ok: false, reason: error.message };
+  if (status === "published") {
+    const { data } = await client.from("hub_resources").select("id").eq("file_key", manifest.id).maybeSingle();
+    const resourceId = (data as { id?: string } | null)?.id;
+    if (resourceId) {
+      await client.from("hub_resource_versions").upsert(
+        {
+          resource_id: resourceId,
+          version: manifest.version,
+          snapshot: manifest as unknown as Record<string, unknown>,
+        },
+        { onConflict: "resource_id,version" },
+      );
+    }
+  }
+  return { ok: true };
 }

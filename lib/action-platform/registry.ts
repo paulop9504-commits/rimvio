@@ -14,10 +14,15 @@ export type ActionRegistryPort = {
   publishAction(manifest: ActionManifest): Promise<void>;
 };
 
-/** Postgres / remote Hub DB registry — not implemented in this MVP. */
+/**
+ * Postgres Hub registry — dual-write helper is wired (`syncActionManifestToPostgres`).
+ * Live reads remain file SSOT until Supabase project is ACTIVE + service_role present.
+ */
 export const DB_ACTION_REGISTRY = {
   implemented: false as const,
-  reason: "Hub DB registry is not connected. Use fileActionRegistry or memoryActionRegistry.",
+  dualWrite: true as const,
+  reason:
+    "Action dual-write ready via syncActionManifestToPostgres; live list/get still file SSOT (PG project deferred).",
 };
 
 function actionDir(id: string): string {
@@ -185,6 +190,13 @@ export async function publishAction(manifest: ActionManifest): Promise<void> {
     actionId: manifest.id,
     at: new Date().toISOString(),
   });
+  // Best-effort PG dual-write — never fail file publish.
+  try {
+    const { syncActionManifestToPostgres } = await import("@/lib/hub-resource-db/sync");
+    await syncActionManifestToPostgres(manifest, "published");
+  } catch {
+    /* file SSOT */
+  }
 }
 
 /** Default Hub Registry: builtins + local file store (not a live DB). */

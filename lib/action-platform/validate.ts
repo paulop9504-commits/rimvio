@@ -59,6 +59,17 @@ function stepErrors(steps: unknown): string[] {
       }
     } else if (step.type === "invoke_registered") {
       // handler is registered at Runtime by Action id — no extra step fields
+    } else if (step.type === "write_workspace_file") {
+      if (typeof step.relativePath !== "string" || !step.relativePath.trim()) {
+        errors.push(`write_workspace_file ${step.id} needs relativePath`);
+      } else if (
+        step.relativePath.includes("..") ||
+        step.relativePath.startsWith("/") ||
+        step.relativePath.includes("\\") ||
+        /^[a-zA-Z]:/.test(step.relativePath)
+      ) {
+        errors.push(`write_workspace_file ${step.id} path must be relative sandbox path (no .. or absolute)`);
+      }
     } else {
       errors.push(`unknown step type on ${step.id}`);
     }
@@ -137,8 +148,12 @@ export function validateActionManifest(
   }
   if (!isObject(value.runtimeRequirements) || typeof value.runtimeRequirements.network !== "boolean") {
     errors.push("runtimeRequirements.network is required");
-  } else if (!["fixture", "api", "browser", "windows-local"].includes(String(value.runtimeRequirements.adapter))) {
-    errors.push("runtime adapter must be fixture, api, browser, or windows-local");
+  } else if (
+    !["fixture", "api", "browser", "windows-local", "file", "code"].includes(
+      String(value.runtimeRequirements.adapter),
+    )
+  ) {
+    errors.push("runtime adapter must be fixture, api, browser, windows-local, file, or code");
   }
   if (!isObject(value.verification) || !Array.isArray(value.verification.rules) || value.verification.rules.length === 0) {
     errors.push("verification.rules is required");

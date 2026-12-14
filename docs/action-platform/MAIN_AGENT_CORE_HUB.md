@@ -158,6 +158,20 @@ Shipped **in place** (no `src/agent/`, no new Runtime):
 
 **Out of Phase 1:** PG Action registry live · Code/Desktop/Browser adapters · Paint Hub Action · multi-tick Reflection.
 
+## Phase 2 status (2026-12-14 Asia/Seoul)
+
+| Item | Status |
+|---|---|
+| Schema ranking | ✅ `discovery-schema.ts` → boost in `rankCatalog` |
+| File Runtime adapter | ✅ `adapter: "file"` + `write_workspace_file` sandbox |
+| Code Runtime adapter | ✅ `adapter: "code"` (invoke_registered only) |
+| Desktop Interact Hub package | ✅ `hub-packages/desktop-paint-draw` — Discovery bind, no Core id |
+| File write Hub package | ✅ `hub-packages/file-write` |
+| PG Action dual-write | ✅ `syncActionManifestToPostgres` on publish · **live BLOCKED** (project INACTIVE) |
+| Tests | ✅ `scripts/test-agent-phase2-adapters.ts` |
+
+**Still deferred:** real OS Paint automation · free-form code sandbox · PG live list/get SSOT.
+
 ## 8. Cursor implementation prompts (copy)
 
 ### A0 — Role tags

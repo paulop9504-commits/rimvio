@@ -212,6 +212,23 @@ export function shapeInputForAction(
     return { input, note: `Hub Action ${action.id} · query=${String(input.query)}` };
   }
 
+  // Schema-driven optional fills from NL (property names — never Action-id branches).
+  const props = action.inputSchema.properties ?? {};
+  if (props.subject && (input.subject === undefined || input.subject === "")) {
+    if (/로켓|rocket/i.test(utterance)) input.subject = "rocket";
+    else if (/자동차|car/i.test(utterance)) input.subject = "car";
+  }
+  if (props.color && (input.color === undefined || input.color === "")) {
+    if (/빨간|빨강|red/i.test(utterance)) input.color = "red";
+    else if (/파란|blue/i.test(utterance)) input.color = "blue";
+  }
+  if (props.saveLocation && (input.saveLocation === undefined || input.saveLocation === "")) {
+    if (/바탕\s*화면|desktop/i.test(utterance)) input.saveLocation = "desktop";
+  }
+  if (props.content && (input.content === undefined || input.content === "")) {
+    input.content = utterance;
+  }
+
   // Generic Hub extensibility: fill missing required strings from NL (no Action-id branches).
   for (const key of required) {
     const spec = action.inputSchema.properties[key];

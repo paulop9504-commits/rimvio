@@ -7,6 +7,7 @@ import {
   tagOverlapScore,
   tokenizeForDiscovery,
 } from "@/lib/action-platform/discovery-embed";
+import { scoreSchemaAgainstIntent } from "@/lib/action-platform/discovery-schema";
 import { listExecutableActions, listInactiveActions } from "@/lib/action-platform/registry";
 import type { ActionDeployment } from "@/lib/action-platform/registry";
 import type { ActionManifest, ActionRole } from "@/lib/action-platform/types";
@@ -121,7 +122,7 @@ export function parseIntent(utterance: string): IntentPlan {
   if (tasks.length === 0) {
     tasks.push("요청에 맞는 Hub 능력 찾기");
     needs.push("general");
-    outputs.push("artifact");
+    // Do not push generic "artifact" — it false-matches every Action with fileName/accepted.
     successCriteria.push("hub_action_bound_and_verified");
   }
 
@@ -220,6 +221,25 @@ function rankCatalog(
         score += 3;
         reasons.push(`need:${need}`);
       }
+      // desktop_drawing ↔ paint/drawing tags (Need noun, not Action id)
+      if (
+        need === "desktop_drawing" &&
+        (tags.includes("paint") ||
+          tags.includes("drawing") ||
+          tags.includes("desktop") ||
+          action.intent.includes("desktop") ||
+          action.intent.includes("drawing"))
+      ) {
+        score += 10;
+        reasons.push("need:desktop_drawing");
+      }
+    }
+
+    // --- Phase 2 schema ranking (outputs / constraints vs Manifest I/O) ---
+    const schemaFit = scoreSchemaAgainstIntent(intent, action);
+    if (schemaFit.score > 0) {
+      score += schemaFit.score;
+      for (const reason of schemaFit.reasons.slice(0, 6)) reasons.push(reason);
     }
 
     // --- token overlap on discovery document ---
@@ -272,6 +292,16 @@ function rankCatalog(
     // Shutdown-class Actions do not attach to unrelated requests
     if (!isShutdownUtterance(utterance) && (tags.includes("shutdown") || action.intent.includes("shutdown"))) {
       continue;
+    }
+    // Desktop drawing Need — only paint/drawing/desktop Actions; never random office Actions
+    if (intent.needs.includes("desktop_drawing")) {
+      const desktopHit =
+        tags.includes("paint") ||
+        tags.includes("drawing") ||
+        tags.includes("desktop") ||
+        action.intent.includes("desktop_drawing") ||
+        action.intent.includes("desktop");
+      if (!desktopHit) continue;
     }
 
     // bag-hash embedding re-ranks only — never invents a hit alone (false positives otherwise)

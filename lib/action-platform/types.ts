@@ -37,6 +37,18 @@ export type ActionStep =
       id: string;
       /** Execute a Runtime-registered handler for this Manifest's Action id. */
       type: "invoke_registered";
+    }
+  | {
+      id: string;
+      /**
+       * Write a text file under ACTION_PLATFORM workspace sandbox only.
+       * Path is Manifest-relative — never arbitrary OS paths from NL.
+       */
+      type: "write_workspace_file";
+      /** Relative path under platform workspace/ (no ..). */
+      relativePath: string;
+      /** Input key holding file body (default: content). */
+      fromInput?: string;
     };
 
 export type ActionPermission = {
@@ -59,7 +71,15 @@ export type VerificationRuleName =
   | "live_quotes"
   | "companies_covered";
 
-export type RuntimeAdapterKind = "fixture" | "api" | "browser" | "windows-local";
+export type RuntimeAdapterKind =
+  | "fixture"
+  | "api"
+  | "browser"
+  | "windows-local"
+  /** Sandboxed workspace file I/O (no arbitrary OS paths). */
+  | "file"
+  /** Registered code handlers only — no free-form shell. */
+  | "code";
 
 /**
  * Hub Action role tag — classifies job shape.

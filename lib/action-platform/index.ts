@@ -53,6 +53,15 @@ export { runProductAgent } from "@/lib/action-platform/agent";
 export type { ProductAgentOptions } from "@/lib/action-platform/agent";
 export { buildCapabilityNeedHint } from "@/lib/action-platform/capability-miss";
 export type { CapabilityNeedHint } from "@/lib/action-platform/capability-miss";
+export { scoreSchemaAgainstIntent, scoreProducerConsumerSchema } from "@/lib/action-platform/discovery-schema";
+export {
+  FILE_WRITE_ACTION_ID,
+  buildFileWriteManifest,
+  installFileWriteHubPackage,
+  DESKTOP_PAINT_DRAW_ACTION_ID,
+  buildDesktopPaintDrawManifest,
+  installDesktopPaintDrawHubPackage,
+} from "@/lib/action-platform/hub-packages";
 export {
   parseIntent,
   discoverHubActions,

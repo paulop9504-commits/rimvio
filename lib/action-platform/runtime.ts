@@ -453,6 +453,60 @@ async function runOnce(
       logs.push(`${step.id}: wrote ${fileName}`);
       const checks = checkTable(manifest, table, output, artifact);
       return { output, logs, checks, artifact, fileName, table };
+    } else if (step.type === "write_workspace_file") {
+      const fromKey = step.fromInput ?? "content";
+      const body = String(input[fromKey] ?? "");
+      const rel = step.relativePath.replace(/\\/g, "/").replace(/^\/+/, "");
+      if (!rel || rel.includes("..") || path.isAbsolute(rel)) {
+        const detail = "workspace path rejected (sandbox only)";
+        logs.push(`${step.id}: ${detail}`);
+        return {
+          output: { accepted: false, status: "path_rejected", message: detail },
+          logs,
+          checks: [{ rule: "runtime_accepted", passed: false, detail }],
+          artifact: null,
+          fileName: null,
+          table: null,
+        };
+      }
+      const workspaceRoot = path.join(platformRoot(), "workspace");
+      const target = path.join(workspaceRoot, ...rel.split("/").map((part) => safeSegment(part)));
+      if (!target.startsWith(workspaceRoot)) {
+        const detail = "workspace path escaped sandbox";
+        logs.push(`${step.id}: ${detail}`);
+        return {
+          output: { accepted: false, status: "path_rejected", message: detail },
+          logs,
+          checks: [{ rule: "runtime_accepted", passed: false, detail }],
+          artifact: null,
+          fileName: null,
+          table: null,
+        };
+      }
+      await ensureDir(path.dirname(target));
+      const buf = Buffer.from(body, "utf8");
+      await writeFile(target, buf);
+      artifact = buf;
+      fileName = path.basename(target);
+      const output: Record<string, unknown> = {
+        accepted: true,
+        fileName,
+        relativePath: rel,
+        bytes: buf.length,
+        workspacePath: target,
+        dataMode: manifest.metadata.dataMode,
+      };
+      logs.push(`${step.id}: wrote workspace/${rel} bytes=${buf.length}`);
+      const checks: CheckResult[] = [
+        { rule: "runtime_accepted", passed: true, detail: "workspace file written" },
+        { rule: "file_exists", passed: true, detail: target },
+        {
+          rule: "output_schema",
+          passed: !outputMatches(manifest, output),
+          detail: outputMatches(manifest, output) ?? "output schema matches",
+        },
+      ];
+      return { output, logs, checks, artifact, fileName, table: null };
     }
   }
   logs.push("executable step missing");
@@ -480,20 +534,32 @@ export function authorizeAction(
   options: ExecuteOptions,
 ): { ok: boolean; reason: string } {
   const destructive = manifest.permissions.some((permission) => permission.destructive);
-  if (manifest.runtimeRequirements.adapter === "windows-local" || destructive) {
-    if (!options.approvedDestructive) {
-      return {
-        ok: false,
-        reason: "파괴적 시스템 Action은 명시적 확인(approvedDestructive)이 필요합니다.",
-      };
-    }
-    return { ok: true, reason: "windows-local destructive 승인됨 (Runtime만 OS 명령 실행)." };
+  const adapter = manifest.runtimeRequirements.adapter;
+
+  if (destructive && !options.approvedDestructive) {
+    return {
+      ok: false,
+      reason: "파괴적 시스템 Action은 명시적 확인(approvedDestructive)이 필요합니다.",
+    };
   }
+  if (destructive && options.approvedDestructive) {
+    return { ok: true, reason: "destructive 승인됨 (Runtime만 OS 명령 실행)." };
+  }
+
   if (manifest.runtimeRequirements.network && !options.approvedNetwork) {
     return { ok: false, reason: "외부 네트워크 실행은 승인이 필요합니다." };
   }
-  if (manifest.runtimeRequirements.adapter !== "fixture" && !options.approvedNetwork) {
-    return { ok: false, reason: `${manifest.runtimeRequirements.adapter} 런타임은 아직 승인된 연결이 없습니다.` };
+
+  // Local sandboxed adapters — no network gate.
+  if (adapter === "fixture" || adapter === "file" || adapter === "code") {
+    return { ok: true, reason: `${adapter} 로컬 샌드박스 실행.` };
+  }
+  if (adapter === "windows-local") {
+    return { ok: true, reason: "windows-local non-destructive (Interact dry-run / registered handler)." };
+  }
+
+  if (!options.approvedNetwork) {
+    return { ok: false, reason: `${adapter} 런타임은 아직 승인된 연결이 없습니다.` };
   }
   const elevated = manifest.permissions.find(
     (permission) => permission.risk === "high" || permission.risk === "critical",
@@ -501,7 +567,7 @@ export function authorizeAction(
   if (elevated && !options.approvedNetwork) {
     return { ok: false, reason: `${elevated.label} 권한이 필요합니다.` };
   }
-  return { ok: true, reason: "로컬 실행. 외부 호출 없음." };
+  return { ok: true, reason: "승인된 런타임 실행." };
 }
 
 function idempotencyPath(actionId: string, key: string): string {

@@ -6,7 +6,13 @@ export function guidelineIssues(manifest: ActionManifest, handlerSource?: string
   const issues = parsed.ok ? [] : [...parsed.errors];
 
   const isWindowsLocal = manifest.runtimeRequirements.adapter === "windows-local";
-  const isRegisteredOnly = manifest.steps.length > 0 && manifest.steps.every((step) => step.type === "invoke_registered");
+  const isFileAdapter = manifest.runtimeRequirements.adapter === "file";
+  const isCodeAdapter = manifest.runtimeRequirements.adapter === "code";
+  const isRegisteredOnly =
+    manifest.steps.length > 0 && manifest.steps.every((step) => step.type === "invoke_registered");
+  const isWorkspaceFileOnly =
+    manifest.steps.length > 0 &&
+    manifest.steps.every((step) => step.type === "write_workspace_file" || step.type === "invoke_registered");
 
   if (isWindowsLocal) {
     if (!manifest.verification.rules.includes("runtime_accepted")) {
@@ -15,11 +21,43 @@ export function guidelineIssues(manifest: ActionManifest, handlerSource?: string
     if (!manifest.verification.rules.includes("output_schema")) {
       issues.push("windows-local actions must verify output_schema");
     }
-    if (!manifest.permissions.some((permission) => permission.destructive && permission.requiresConfirmation)) {
+    const onlyShutdown = manifest.steps.every((step) => step.type === "windows_shutdown");
+    const onlyRegistered = isRegisteredOnly;
+    if (!onlyShutdown && !onlyRegistered) {
+      issues.push("windows-local MVP actions may only use windows_shutdown or invoke_registered steps");
+    }
+    if (
+      onlyShutdown &&
+      !manifest.permissions.some((permission) => permission.destructive && permission.requiresConfirmation)
+    ) {
       issues.push("windows-local destructive actions must require confirmation");
     }
-    if (manifest.steps.some((step) => step.type !== "windows_shutdown")) {
-      issues.push("windows-local MVP actions may only use windows_shutdown steps");
+    if (
+      onlyRegistered &&
+      manifest.permissions.some((p) => p.destructive) &&
+      !manifest.permissions.some((p) => p.destructive && p.requiresConfirmation)
+    ) {
+      issues.push("windows-local destructive interact actions must require confirmation");
+    }
+  } else if (isFileAdapter) {
+    if (!isWorkspaceFileOnly) {
+      issues.push("file adapter may only use write_workspace_file or invoke_registered steps");
+    }
+    if (!manifest.verification.rules.includes("output_schema")) {
+      issues.push("file adapter actions must verify output_schema");
+    }
+    if (!manifest.verification.rules.includes("file_exists") && !manifest.verification.rules.includes("runtime_accepted")) {
+      issues.push("file adapter actions must verify file_exists or runtime_accepted");
+    }
+  } else if (isCodeAdapter) {
+    if (!isRegisteredOnly) {
+      issues.push("code adapter may only use invoke_registered (no free-form shell)");
+    }
+    if (!manifest.verification.rules.includes("output_schema")) {
+      issues.push("code adapter actions must verify output_schema");
+    }
+    if (!manifest.verification.rules.includes("runtime_accepted")) {
+      issues.push("code adapter actions must verify runtime_accepted");
     }
   } else if (isRegisteredOnly) {
     if (!manifest.verification.rules.includes("output_schema")) {
