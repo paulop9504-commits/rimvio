@@ -10,6 +10,7 @@
 |-------|----------------|---------|--------|
 | ACTION_PLATFORM_ROOT | `data/action-platform` or env | Actions, Studio projects, unified-resources, evidence | COMPLETE (files) |
 | DATA_POOL_ROOT | `data/data-pool` or env | Facts, ingest, workspace packages | COMPLETE (files) |
+| Data Pool Original≠Canonical | write-once blobs/raw · `layers` projection API | Workspace + Agent Access | COMPLETE (files) |
 | Resource Pools catalog | `ACTION_PLATFORM_ROOT/resource-pools/{pool}/{id}/{version}.json` | Hub library | COMPLETE (files) |
 | Unified resources | `ACTION_PLATFORM_ROOT/unified-resources/{id}.json` | My Resources | COMPLETE (files) |
 | Postgres 079/080 | `action_platform_*`, `dp_*` | **Not wired** in app stores | MISSING (schema only) |
@@ -45,7 +46,7 @@ See also product audit canvas. Classification:
 
 ## Tests (scripts)
 
-`test:unified-resources`, `test:schema-mapper`, `test:ontology-agent-plan`, `test:data-workspace`, `test:formula-compose`, `test:resource-pools`, `test:action-platform` — file-backed.
+`test:unified-resources`, `test:schema-mapper`, `test:ontology-agent-plan`, `test:data-workspace`, `test:data-pool-layers`, `test:formula-compose`, `test:resource-pools`, `test:action-platform` — file-backed.
 
 ## P0 decision
 

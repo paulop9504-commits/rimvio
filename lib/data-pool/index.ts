@@ -5,6 +5,12 @@ export { verifyObservationCluster, resolveIndependentRoot } from "@/lib/data-poo
 export { deriveOperatingMargin } from "@/lib/data-pool/derive";
 export { seedSamsungElectronicsDemo } from "@/lib/data-pool/seed";
 export {
+  projectPackageLayers,
+  verifyOriginalIntegrity,
+  lineageForObservation,
+} from "@/lib/data-pool/layers";
+export { writeOnceFile, writeOnceJson, isWriteOnceViolation } from "@/lib/data-pool/write-once";
+export {
   dataPoolRoot,
   putEntity,
   putMetric,
@@ -13,4 +19,6 @@ export {
   findEntityByNameOrAlias,
   listCanonicalFacts,
   listObservations,
+  getRawIngest,
+  putRawIngest,
 } from "@/lib/data-pool/store";

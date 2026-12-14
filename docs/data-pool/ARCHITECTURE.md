@@ -66,6 +66,17 @@ Data tab (Explorer · Import · Sources · Validation · Schema · Derived · Hi
 | Postgres schema | `supabase/migrations/078_data_pool.sql` |
 | HTTP | `/api/platform/data-pool/*` |
 | UI shell | `/platform/data` |
+| Original vs Canonical | `lib/data-pool/layers.ts` · write-once Raw/blobs · `GET .../datasets/:id/layers` |
+
+### Original ≠ Canonical (enforced)
+
+| Layer | Mutability | Agent |
+|---|---|---|
+| **Original** (`workspace/blobs`, `raw/*.json`) | **Write-once** (`wx`) + sha256 integrity | Never as truth |
+| **Structured** (parsed · observations) | Updatable package meta; observations may be wrong | Not Access API default |
+| **Canonical** (issued verified facts) | Versioned issue / supersede | `queryFacts` only |
+
+`canonicalizePackage` stamps `originalSha256` on each Raw ingest payload. Creator uploads stay structured until independence verify — they do **not** auto-fill Canonical.
 
 **Not claimed yet:** live DART/EDGAR ingest at scale, TimescaleDB, Creator payout for data, full Studio Validation Center UX.
 

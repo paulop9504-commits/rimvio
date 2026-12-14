@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ingestObservation } from "@/lib/data-pool/ingest";
 import { getEntity, putEntity, putMetric, putSource } from "@/lib/data-pool/store";
 import { verifyObservationCluster } from "@/lib/data-pool/verify";
 import { listObservations } from "@/lib/data-pool/store";
+import { writeOnceFile } from "@/lib/data-pool/write-once";
 import {
   buildColumnStats,
   parseCsvText,
@@ -51,7 +52,8 @@ export async function uploadPackage(input: {
   const sha256 = createHash("sha256").update(input.bytes).digest("hex");
   const blobRel = `${id}-${input.fileName.replace(/[^\w.\-]+/g, "_")}`;
   const blobAbs = packageBlobPath(blobRel);
-  await writeFile(blobAbs, input.bytes);
+  // Original upload bytes are immutable — parse/map write to parsed/, never blobs/.
+  await writeOnceFile(blobAbs, input.bytes);
 
   const now = new Date().toISOString();
   const record: DataPackageRecord = {
@@ -299,7 +301,12 @@ export async function canonicalizePackage(
       unit,
       period: periodRaw ? String(periodRaw) : undefined,
       publishedAt: new Date().toISOString(),
-      rawPayload: { packageId: pkg.id, row },
+      rawPayload: {
+        packageId: pkg.id,
+        originalSha256: pkg.sha256,
+        originalFileName: pkg.originalFileName,
+        row,
+      },
     });
     observationIds.push(observation.id);
     const cluster = await listObservations({ entityId, metricId, period: periodRaw ? String(periodRaw) : undefined });

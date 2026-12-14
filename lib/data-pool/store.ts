@@ -14,6 +14,7 @@ import type {
   RawIngest,
   SourceDocument,
 } from "@/lib/data-pool/types";
+import { writeOnceFile, writeOnceJson } from "@/lib/data-pool/write-once";
 
 export function dataPoolRoot(): string {
   const override = process.env.DATA_POOL_ROOT;
@@ -102,13 +103,14 @@ export async function putDocument(doc: SourceDocument, bytes?: Buffer): Promise<
   await writeJson(dir("documents", `${safeFileId(doc.id)}.json`), doc);
   if (bytes) {
     const abs = path.join(dataPoolRoot(), doc.storagePath);
-    await ensureDir(path.dirname(abs));
-    await writeFile(abs, bytes);
+    // Original bytes are write-once — never replace an existing blob.
+    await writeOnceFile(abs, bytes);
   }
 }
 
+/** Immutable Raw layer — re-writing the same raw id is a law violation. */
 export async function putRawIngest(raw: RawIngest): Promise<void> {
-  await writeJson(dir("raw", `${safeFileId(raw.id)}.json`), raw);
+  await writeOnceJson(dir("raw", `${safeFileId(raw.id)}.json`), raw);
 }
 
 export async function getRawIngest(id: string): Promise<RawIngest | null> {
