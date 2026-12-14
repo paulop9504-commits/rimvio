@@ -17,7 +17,14 @@ npm run db:apply
 npm run db:apply:market-trade
 # or single migration:
 npm run db:apply -- --from=062
+
+# Hub resources / composition / RLS harden (081–083):
+npm run db:check-hub-pg   # status + secrets presence (no secret values)
+npm run db:apply:hub      # Management API apply from 081
 ```
+
+`db:apply` resolves project ref from `SUPABASE_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL`, or `SUPABASE_URL`.
+If the project is **INACTIVE** (e.g. unpaid invoices), live apply is blocked — file catalogs stay SSOT.
 
 ## Verify SSOT
 

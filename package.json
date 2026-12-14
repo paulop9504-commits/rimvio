@@ -414,6 +414,8 @@
     "supabase:boost": "powershell -ExecutionPolicy Bypass -File scripts/supabase-boost-performance.ps1",
     "setup:preview-env": "powershell -ExecutionPolicy Bypass -File scripts/setup-preview-env.ps1",
     "db:apply": "npx tsx scripts/supabase-apply-migrations.ts",
+    "db:apply:hub": "npx tsx scripts/supabase-apply-migrations.ts --from=081",
+    "db:check-hub-pg": "npx tsx scripts/check-hub-pg-ready.ts",
     "db:verify-ssot": "node scripts/verify-migration-ssot.mjs",
     "pc:dist": "npm install --prefix apps/pc-desktop && npm run dist --prefix apps/pc-desktop",
     "desktop:dev": "npm install --prefix apps/pc-desktop && npm start --prefix apps/pc-desktop",

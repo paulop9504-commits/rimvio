@@ -61,7 +61,7 @@ Do **not** delete file catalogs. Dual-write Hub resources to Postgres when `SUPA
 - Composition: DAG cycle check only (`lib/resource-composition/dag.ts`) — no fake execution
 - Agent shop path uses Discovery scoring; still recommend-only
 
-**Postgres live apply:** not run here. Without service role, SSOT remains files (tests prove that path).
+**Postgres live apply (#8):** attempted 2026-12-14 Asia/Seoul. Project `qbvvtzccmiufxgwehdnx` is **INACTIVE** (restore → 402 unpaid invoices). File SSOT + dual-write code remain; run `npm run db:check-hub-pg` then `npm run db:apply:hub` after restore.
 
 ## P1 delivered
 

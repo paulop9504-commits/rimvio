@@ -73,7 +73,9 @@ async function runQuery(
 loadEnvLocal();
 
 const token = process.env.SUPABASE_ACCESS_TOKEN?.trim();
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+const supabaseUrl =
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+  process.env.SUPABASE_URL?.trim();
 const projectRef =
   process.env.SUPABASE_PROJECT_REF?.trim() ??
   projectRefFromUrl(supabaseUrl);
