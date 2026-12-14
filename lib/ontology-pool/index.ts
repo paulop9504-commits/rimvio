@@ -3,6 +3,15 @@ export { getOntology, listOntologies, putOntology } from "@/lib/ontology-pool/st
 export { validateOntology } from "@/lib/ontology-pool/validate";
 export { publishOntologyToHub } from "@/lib/ontology-pool/publish";
 export { traverseOntology, highlightForDelayAnalysis } from "@/lib/ontology-pool/traverse";
+export {
+  createBlankEntity,
+  createBlankRelation,
+  deleteOntologyEntity,
+  deleteOntologyRelation,
+  moveOntologyEntity,
+  upsertOntologyEntity,
+  upsertOntologyRelation,
+} from "@/lib/ontology-pool/mutate";
 export type * from "@/lib/ontology-pool/types";
 
 import { listBuiltinOntologies } from "@/lib/ontology-pool/builtins";

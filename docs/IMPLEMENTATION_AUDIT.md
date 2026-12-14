@@ -22,7 +22,8 @@
 See also product audit canvas. Classification:
 
 - **COMPLETE:** `/`, `/peers`, `/now`, `/platform/agent`, `/platform/studio`, `/platform/studio/:id`, `/hub/resources*`
-- **PARTIAL:** `/hub` (Dev Hub), `/hub/data`, `/platform/hub`, Formula/Ontology tabs
+- **PARTIAL:** `/hub` (Dev Hub), `/hub/data`, `/platform/hub`, Formula tab
+- **COMPLETE (P3 #3):** Studio Ontology — SVG CRUD (add/edit/delete entity·relation, drag persist, validate, publish)
 - **MOCK / shell:** Studio Simulation engine (explicit MISSING)
 - **PARTIAL (P2):** Studio Explore rail, ⌘K search API, Validation/Evidence/Publish Gate/Versions/Dependencies/Deployments panels, Composer plan via Composition API
 - **COMPLETE (P3):** `/hub/creator/*` local native (iframe removed)
