@@ -22,6 +22,7 @@ export function FileExplorer({
   attachedKeys,
   globalQuery,
   onGlobalQuery,
+  onOpenQuality,
 }: {
   projectName: string;
   projectId: string;
@@ -37,6 +38,9 @@ export function FileExplorer({
   attachedKeys: Set<string>;
   globalQuery: string;
   onGlobalQuery: (value: string) => void;
+  onOpenQuality?: (
+    section: "validation" | "evidence" | "publishGate" | "versions" | "dependencies" | "deployments",
+  ) => void;
 }) {
   const [hubOpen, setHubOpen] = useState(true);
   const tree = useMemo(() => {
@@ -110,8 +114,29 @@ export function FileExplorer({
                 검증 · 데이터
               </Link>
             </li>
-            <li className="text-zinc-600">확인 · Evidence (Studio)</li>
-            <li className="text-zinc-600">승인 · Publish gate</li>
+            <li>
+              <button
+                type="button"
+                className="hover:text-zinc-200"
+                onClick={() => onOpenQuality?.("validation")}
+              >
+                Validation
+              </button>
+            </li>
+            <li>
+              <button type="button" className="hover:text-zinc-200" onClick={() => onOpenQuality?.("evidence")}>
+                Evidence
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                className="hover:text-zinc-200"
+                onClick={() => onOpenQuality?.("publishGate")}
+              >
+                Publish Gate
+              </button>
+            </li>
           </ul>
         </div>
 
@@ -131,9 +156,29 @@ export function FileExplorer({
                   Published
                 </Link>
               </li>
-              <li className="text-zinc-600">Versions</li>
-              <li className="text-zinc-600">Dependencies</li>
-              <li className="text-zinc-600">Deployments</li>
+              <li>
+                <button type="button" className="hover:text-zinc-200" onClick={() => onOpenQuality?.("versions")}>
+                  Versions
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className="hover:text-zinc-200"
+                  onClick={() => onOpenQuality?.("dependencies")}
+                >
+                  Dependencies
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className="hover:text-zinc-200"
+                  onClick={() => onOpenQuality?.("deployments")}
+                >
+                  Deployments
+                </button>
+              </li>
             </ul>
           ) : null}
         </div>

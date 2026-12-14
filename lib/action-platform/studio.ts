@@ -161,13 +161,13 @@ export async function runCodingAgent(projectId: string, utterance: string): Prom
   };
 }
 
-export async function latestRelease(projectId: string): Promise<ReleasePackage | null> {
+export async function listReleases(projectId: string): Promise<ReleasePackage[]> {
   const dir = path.join(projectDir(projectId), "releases");
   let files: string[] = [];
   try {
     files = await readdir(dir);
   } catch {
-    return null;
+    return [];
   }
   const releases: ReleasePackage[] = [];
   for (const file of files) {
@@ -175,6 +175,11 @@ export async function latestRelease(projectId: string): Promise<ReleasePackage |
     if (release) releases.push(release);
   }
   releases.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return releases;
+}
+
+export async function latestRelease(projectId: string): Promise<ReleasePackage | null> {
+  const releases = await listReleases(projectId);
   return releases[0] ?? null;
 }
 

@@ -23,7 +23,8 @@ See also product audit canvas. Classification:
 
 - **COMPLETE:** `/`, `/peers`, `/now`, `/platform/agent`, `/platform/studio`, `/platform/studio/:id`, `/hub/resources*`
 - **PARTIAL:** `/hub` (Dev Hub), `/hub/data`, `/platform/hub`, Formula/Ontology tabs
-- **MOCK / shell:** Studio Simulation, Composer, Explore, fake ⌘K search
+- **MOCK / shell:** Studio Simulation engine (explicit MISSING)
+- **PARTIAL (P2):** Studio Explore rail, ⌘K search API, Validation/Evidence/Publish Gate/Versions/Dependencies/Deployments panels, Composer plan via Composition API
 - **BROKEN / fragile:** `/hub/creator/*` iframe → `hub.rimvio.com`
 - **MISSING:** `/field` page (sheet only)
 
@@ -64,3 +65,13 @@ Do **not** delete file catalogs. Dual-write Hub resources to Postgres when `SUPA
 - Migration `082_hub_composition_evidence.sql` (dual-write when service role; not live-applied here)
 - `composeActionPlan` kept for Action Manifest helpers; Agent execution path uses Composition Engine
 - Product/service remain recommend/inquire only
+
+## P2 delivered
+
+- Studio ⌘K / Search API: `GET .../projects/:id/search?q=` (file path + content + Resource Pools)
+- Quality/Hub panels: `GET .../projects/:id/quality` → Validation, Evidence, Publish Gate, Versions, Dependencies, Deployments (real release/manifest/deployment data; empty states honest)
+- Explore → explorer rail; fake Manufacturing Ontology badge removed from nav
+- Composer tab → Composition API plan / dry-run (no invented numbers)
+- Simulation tab → explicit MISSING (no fake engine)
+- Formula preview shows evaluate API response or error
+- `test:studio-quality`

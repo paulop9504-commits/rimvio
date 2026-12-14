@@ -11,15 +11,20 @@ import { TerminalPanel } from "@/components/action-platform/studio/terminal/Term
 import { LivePreview } from "@/components/action-platform/studio/preview/LivePreview";
 import { ReleasePanel } from "@/components/action-platform/studio/deploy/ReleasePanel";
 import { ResourceInspector } from "@/components/action-platform/studio/inspector/ResourceInspector";
+import {
+  QualityHubPanel,
+  type QualityHubSection,
+} from "@/components/action-platform/studio/inspector/QualityHubPanel";
+import { StudioSearchModal } from "@/components/action-platform/studio/search/StudioSearchModal";
 import { useStudioProject } from "@/components/action-platform/studio/hooks/useStudioProject";
 import { useStudioAgent } from "@/components/action-platform/studio/hooks/useStudioAgent";
 import type { ResourcePassport } from "@/lib/resource-pools/types";
-import type {
-  ConsoleTab,
-  PreviewTab,
-  RailId,
+import {
   workspaceKindForResource,
   workspaceKindFromTab,
+  type ConsoleTab,
+  type PreviewTab,
+  type RailId,
   type StudioWorkspaceTab,
   type WorkspaceKind,
 } from "@/components/action-platform/studio/types/studio-ui";
@@ -43,6 +48,8 @@ export function StudioIde({ projectId }: { projectId: string }) {
   const [poolQuery, setPoolQuery] = useState("");
   const [selectedResource, setSelectedResource] = useState<ResourcePassport | null>(null);
   const [attachedKeys, setAttachedKeys] = useState<Set<string>>(new Set());
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [qualitySection, setQualitySection] = useState<QualityHubSection | null>(null);
 
   async function reloadAttached() {
     const response = await fetch(`/api/platform/studio/projects/${projectId}/resources`);
@@ -61,6 +68,17 @@ export function StudioIde({ projectId }: { projectId: string }) {
   useEffect(() => {
     void agent.loadModels();
   }, [agent.loadModels]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     if (!project.files.length) return;
@@ -213,7 +231,19 @@ export function StudioIde({ projectId }: { projectId: string }) {
 
   return (
     <div className="flex h-dvh flex-col bg-[#0b0b0f] text-zinc-100">
-      <StudioTopBar />
+      <StudioTopBar
+        onExplore={() => {
+          setRail("explorer");
+          setQualitySection(null);
+        }}
+        onSearch={() => setSearchOpen(true)}
+      />
+      <StudioSearchModal
+        open={searchOpen}
+        projectId={projectId}
+        onClose={() => setSearchOpen(false)}
+        onOpenFile={openFile}
+      />
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-white/10 py-3">
           {(
@@ -278,6 +308,10 @@ export function StudioIde({ projectId }: { projectId: string }) {
             attachedKeys={attachedKeys}
             globalQuery={poolQuery}
             onGlobalQuery={setPoolQuery}
+            onOpenQuality={(section) => {
+              setQualitySection(section);
+              setRail("debug");
+            }}
           />
         </div>
 
@@ -288,10 +322,8 @@ export function StudioIde({ projectId }: { projectId: string }) {
               setWorkspaceTab(tab);
               setWorkspaceKind(workspaceKindFromTab(tab));
               setRail("workspace");
+              setQualitySection(null);
             }}
-            ontologyName={workspaceTab === "ontology" ? "Manufacturing Ontology" : undefined}
-            ontologyVersion={workspaceTab === "ontology" ? "1.2.0" : undefined}
-            verified={workspaceTab === "ontology"}
           />
           {workspaceKind === "code" || workspaceKind === "action" ? (
             <EditorTabs
@@ -366,7 +398,18 @@ export function StudioIde({ projectId }: { projectId: string }) {
               />
             </div>
           ) : null}
-          {rail === "deploy" ? (
+          {qualitySection ? (
+            <QualityHubPanel
+              projectId={projectId}
+              section={qualitySection}
+              onClose={() => setQualitySection(null)}
+              onFocusDeploy={() => {
+                setQualitySection("publishGate");
+                setRail("deploy");
+              }}
+            />
+          ) : null}
+          {rail === "deploy" && !qualitySection ? (
             <>
               <LivePreview
                 previewTab={previewTab}
