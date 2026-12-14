@@ -1,3 +1,4 @@
+import { inferActionRole, preferredRolesForUtterance } from "@/lib/action-platform/action-role";
 import {
   buildDiscoveryDocument,
   cosineSimilarity,
@@ -92,6 +93,7 @@ function rankCatalog(
   deployment?: ActionDeployment,
 ): DiscoveryHit[] {
   const intent = parseIntent(utterance);
+  const preferredRoles = preferredRolesForUtterance(utterance);
   const tokens = tokenizeForDiscovery(utterance);
   const queryTags = [
     ...needsToQueryTags(intent.needs),
@@ -104,6 +106,11 @@ function rankCatalog(
     const reasons: string[] = [];
     let score = 0;
     const tags = actionTags(action);
+    const role = inferActionRole(action);
+    if (preferredRoles.includes(role)) {
+      score += 4;
+      reasons.push(`role:${role}`);
+    }
     const doc = buildDiscoveryDocument({
       id: action.id,
       version: action.version,

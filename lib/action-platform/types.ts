@@ -61,6 +61,19 @@ export type VerificationRuleName =
 
 export type RuntimeAdapterKind = "fixture" | "api" | "browser" | "windows-local";
 
+/**
+ * Hub Action role tag — classifies job shape.
+ * Resource type stays Action; role is metadata for Discovery / Composition.
+ */
+export type ActionRole =
+  | "data_access"
+  | "transform"
+  | "compute"
+  | "create"
+  | "interact"
+  | "verify"
+  | "recover";
+
 export type ActionManifest = {
   id: string;
   name: string;
@@ -68,6 +81,8 @@ export type ActionManifest = {
   description: string;
   category: string;
   intent: string;
+  /** Role tag for Discovery ranking (optional — inferred when absent). */
+  role?: ActionRole;
   /** Hub Discovery tags (lowercase slugs). Used with local bag-hash embedding. */
   tags: string[];
   inputSchema: JsonSchema;

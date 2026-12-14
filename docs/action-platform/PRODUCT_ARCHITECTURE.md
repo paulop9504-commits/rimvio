@@ -5,6 +5,7 @@
 
 **Source poster:** product vision board (Agent ↔ Studio dual track · Hub marketplace · Action Infrastructure · ecosystem expansion).  
 **Agent ↔ Hub ↔ Runtime law:** [`AGENT_HUB_RUNTIME.md`](./AGENT_HUB_RUNTIME.md) — Studio authors; Hub registers; Agent discovers/composes; Runtime executes (never Studio source).  
+**Main Agent Core + Hub (code map):** [`MAIN_AGENT_CORE_HUB.md`](./MAIN_AGENT_CORE_HUB.md) — Core discovers Hub resources; no parallel Runtime packages; file SSOT while cloud deferred.  
 **E2E MVP scenario:** [`E2E_ACTION_EXECUTION_MVP.md`](./E2E_ACTION_EXECUTION_MVP.md) — fixture Action `commerce.price-compare` end-to-end.  
 **Initial OS MVP:** [`SYSTEM_SHUTDOWN_MVP.md`](./SYSTEM_SHUTDOWN_MVP.md) — Hub `system.shutdown` via windows-local Runtime (Dry Run default).  
 **Live quote MVP:** [`STOCK_BRIEF_MVP.md`](./STOCK_BRIEF_MVP.md) — Hub `research.stock-brief` via Yahoo delayed quotes (mock ≠ live).  

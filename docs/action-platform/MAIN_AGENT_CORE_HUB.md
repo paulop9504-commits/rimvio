@@ -1,0 +1,188 @@
+# Main Agent Core + Hub Action (codebase-aligned)
+
+**Status:** Locked design · maps proposed architecture → **existing** Rimvio modules  
+**Cloud:** Vercel / Supabase live apply **deferred** (file SSOT only)  
+**Parent law:** ADR-045 One Agent Runtime · [`AGENT_HUB_RUNTIME.md`](./AGENT_HUB_RUNTIME.md) · [`PRODUCT_ARCHITECTURE.md`](./PRODUCT_ARCHITECTURE.md)
+
+> **Main Agent Core** = 능력을 소유하지 않고 Hub에서 **발견·조합·실행·검증**하는 공통 엔진.  
+> **Hub** = Action / Data / Knowledge / Composite를 **등록·버전·검색**하는 공급면.  
+> Core를 바꾸지 않고 Hub Resource를 추가하면 Agent 수행 능력이 확장되어야 한다.
+
+## 1. Do not invent parallel packages
+
+| Proposed noun | Implement as… | Never |
+|---|---|---|
+| Intent Analyzer | stage / `parseIntent` / NL pipeline | `lib/intent-analyzer` |
+| Task Planner | Composition plan + Goal State / judgment | peer Planner Runtime |
+| Resource Discovery | `lib/resource-discovery` + `discovery.ts` | second search SSOT |
+| Composition Engine | `lib/resource-composition` | new DAG OS |
+| Policy & Permission | `authorizeAction` + `platform-security` | Creator-owned privilege escalation |
+| Execution Coordinator | `executeCompositionPlan` → `executeAction` | second Agent Runtime |
+| Verification | Runtime rules + workstream verify | “성공했다고 말함” |
+| Recovery Manager | Manifest `recovery` + composition alternatives | domain-hardcoded recoveries |
+| Desktop/Browser Runtime | Action Runtime **adapters** | `*-agent-runtime` package |
+
+**ADR-045:** OS spine entry = `enterRimvioAgentRuntime` / `beginAgentProductTurn`.  
+Hub path today = `runProductAgent` (Discover→Compose→Runtime). Convergence is planned (Phase B) — do not ship a third loop.
+
+## 2. Existing wire map
+
+```text
+UI (Chat · /platform/agent · Studio · Desktop)
+        ↓
+runProductAgent  ──(Phase B)──► enterRimvioAgentRuntime
+        │
+        ├─ Intent      discovery.parseIntent · (product) compile-nl-intent
+        ├─ Plan        intent.tasks · composeFromDiscovery
+        ├─ Discovery   resource-discovery/search · action-platform/discovery
+        ├─ Compose     resource-composition/* (DAG · I/O · evidence)
+        ├─ Policy      authorizeAction · actor-guard · visibility
+        ├─ Execute     executeAction (fixture | api slice | windows-local)
+        ├─ Verify      verification.rules → Evidence
+        └─ Recover     recovery.maxAttempts · alternatives (thin)
+        ↓
+Hub Registry (files)
+  ACTION_PLATFORM_ROOT / resource-pools / unified-resources / data-pool
+```
+
+| Module | Code today | Status |
+|---|---|---|
+| Intent | `lib/action-platform/discovery.ts` | PARTIAL (regex MVP) |
+| Planner | `composer.ts` · `resource-composition/compose.ts` | PARTIAL |
+| Discovery | `lib/resource-discovery/*` · `discovery.ts` | COMPLETE (files) |
+| Composition | `lib/resource-composition/*` | COMPLETE (P1 files) |
+| Policy | `runtime.authorizeAction` · `lib/platform-security` | PARTIAL |
+| Execution | `runtime.ts` · `runtime-handlers.ts` | PARTIAL adapters |
+| Verification | Manifest rules + evidence | COMPLETE (file) |
+| Recovery | retry + alternatives | PARTIAL |
+| Registry | `registry.ts` · pools · unified | COMPLETE (file) |
+| Evidence | `evd_*` · `cev_*` | COMPLETE (file) |
+| Postgres Hub | 081–083 dual-write | DEFERRED (INACTIVE / unpaid) |
+
+## 3. Action contract (TypeScript — extend Manifest, do not fork)
+
+Role tags classify **job shape**. Type remains `Action`; role is metadata.
+
+```ts
+/** Hub Action role tag — not a separate resource type. */
+export type ActionRole =
+  | "data_access"
+  | "transform"
+  | "compute"
+  | "create"
+  | "interact"
+  | "verify"
+  | "recover";
+
+// On ActionManifest (shipped field):
+//   role?: ActionRole;   // optional → inferred from category/tags when absent
+```
+
+Wire today:
+
+- Schema: `lib/action-platform/types.ts` · validate in `validate.ts`
+- Discovery may boost role match (intent → preferred roles)
+- Composition steps keep `consumeMode`; role informs ranking, not a second ID space
+
+**Execution identity:** always `resourceId` + `version` (Manifest `id`@`version`). Never execute by display name alone.
+
+## 4. Agent loop (Hub MVP — already the product law)
+
+```text
+User Request
+  → Intent
+  → Plan (soft graph)
+  → Hub Discovery (score · executable · schema)
+  → Suitable? ──no──► Capability Miss Evidence + honest message (no invent)
+  → Composition (DAG · I/O)
+  → Policy / Approval
+  → Runtime execute
+  → Verification
+  → Evidence + Outcome
+  → fail? Recovery (retry / alternative) or report
+```
+
+**Hard rule:** Hub에 없으면 없는 것이다. LLM이 Action/listing을 발명하지 않는다.  
+Product/Service는 recommend/inquire만 (checkout 금지).
+
+## 5. Registry (file now → Postgres later)
+
+| Concern | File SSOT now | PG later (deferred) |
+|---|---|---|
+| Action packages | `ACTION_PLATFORM_ROOT` + registry | `hub_resources` / action_platform_* |
+| Versions | version folders / passport | `hub_resource_versions` |
+| Relations | `hub-resource-relations.json` | `hub_resource_relations` |
+| Evidence | `evidence/` · `composition-evidence/` | 082 tables |
+| Embeddings | bag-hash local | pgvector (MISSING) |
+
+Do **not** delete file catalogs when PG returns.
+
+## 6. Runtime adapters (Action Runtime ≠ Agent OS)
+
+| Adapter | MVP | Notes |
+|---|---|---|
+| `fixture` | shipped | commerce / sector briefs |
+| `api` | thin (stock quote) | expand without new Runtime package |
+| `windows-local` | shutdown dry-run | Paint / Interact = future Desktop Action packages |
+| `browser` | Studio Playwright sessions | not general Hub Action path yet |
+| code sandbox | not shipped | do not fake |
+
+Paint rocket demo = Hub Actions (`desktop.*`) + Desktop adapter — **Core에 로켓 그리기 하드코딩 금지**.
+
+## 7. Implementation order (offline-first)
+
+| Phase | Deliverable | Done when |
+|---|---|---|
+| **A0** | This doc + `ActionRole` on Manifest | validate + builtins tagged |
+| **A1** | Discovery ranks by role + schema + quality | no name-only execute |
+| **A2** | Capability miss → structured “needed schema” evidence | honest gap report |
+| **A3** | Recovery: alternative_to re-dispatch once | file evidence |
+| **A4** | One new Hub Action without Core id hardcode | HUB_EXTENSIBILITY_E2E green |
+| **B** | `runProductAgent` → spine ingress | ADR-045 single door |
+| **C** | Postgres dual-write live | after Supabase restore |
+| **D** | Desktop Interact Action (Paint) | separate Hub package |
+
+## 8. Cursor implementation prompts (copy)
+
+### A0 — Role tags
+```text
+Extend ActionManifest with optional role: ActionRole.
+Infer default from category/tags when missing.
+Tag builtins. Update validate.ts. No new Runtime package.
+File SSOT only.
+```
+
+### A2 — Capability miss honesty
+```text
+When Discovery returns zero executable Actions for a Hub intent,
+call recordCapabilityMiss with required intent/domain/output hints.
+Agent message must not invent Action ids or claim success.
+Reuse existing evidence store.
+```
+
+### B — Spine convergence
+```text
+Wire runProductAgent body to enterRimvioAgentRuntime OR document Hub-only
+exception in ADR-045 follow-up. Do not create lib/*-agent-runtime.
+Preserve composition → executeAction path as Executor capability.
+```
+
+## 9. Design principles (fixed)
+
+1. Core에 특정 업무 완성 능력 하드코딩 금지  
+2. 업무 능력 = Hub Resource  
+3. 공통 실행 계약 (Manifest)  
+4. 실행 키 = id@version  
+5. Single + Composite 지원  
+6. 검증 + Evidence 필수  
+7. 실패 시 alternative / recovery  
+8. 없는 능력 = miss (거짓말 금지)  
+9. Resource 추가 → 능력 확장, Core 무변경  
+10. 위험 실행 = 승인 없이 금지  
+
+## 10. Related docs
+
+- [`AGENT_HUB_RUNTIME.md`](./AGENT_HUB_RUNTIME.md)  
+- [`HUB_EXTENSIBILITY_E2E.md`](./HUB_EXTENSIBILITY_E2E.md)  
+- [`../adr/045-one-agent-runtime.md`](../adr/045-one-agent-runtime.md)  
+- [`../IMPLEMENTATION_AUDIT.md`](../IMPLEMENTATION_AUDIT.md)  

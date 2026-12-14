@@ -13,6 +13,7 @@ export const BUILTIN_ACTIONS: ActionManifest[] = [
     description: "반도체 뉴스와 주가 등락을 샘플 표로 모아 xlsx 보고서를 만듭니다. 실시간 시세가 아닙니다.",
     category: "research",
     intent: "sector_brief_xlsx",
+    role: "create",
     tags: ["research", "sector", "news", "brief", "xlsx", "fixture", "semiconductor"],
     inputSchema: objectSchema(
       { sector: { type: "string", description: "섹터 이름" } },
@@ -54,6 +55,7 @@ export const BUILTIN_ACTIONS: ActionManifest[] = [
     description: "상품 가격, 판매처, 최저가를 샘플 표로 비교해 xlsx로 저장합니다. 쿠팡 등 실제 쇼핑몰을 조회하지 않습니다.",
     category: "commerce",
     intent: "price_compare_xlsx",
+    role: "create",
     tags: ["commerce", "price", "shopping", "xlsx", "fixture", "compare"],
     inputSchema: objectSchema(
       { query: { type: "string", description: "상품명" } },
@@ -98,6 +100,7 @@ export const BUILTIN_ACTIONS: ActionManifest[] = [
       "사용자의 명시적 요청에 따라 현재 Windows 컴퓨터를 종료하는 기능. 기본은 Dry Run이며 강제 종료(/f)는 사용하지 않습니다.",
     category: "system",
     intent: "system_shutdown",
+    role: "interact",
     tags: ["system", "shutdown", "power", "windows", "destructive"],
     inputSchema: objectSchema(
       {
@@ -150,6 +153,7 @@ export const BUILTIN_ACTIONS: ActionManifest[] = [
       "사용자가 요청한 상장 기업의 현재 또는 최신 이용 가능 주가와 종목 식별 정보를 외부 시세 소스에서 수집해 Excel로 정리합니다. 지연 시세일 수 있으며 샘플 가격을 실제처럼 반환하지 않습니다.",
     category: "research",
     intent: "stock_brief_xlsx",
+    role: "data_access",
     tags: ["research", "stock", "quotes", "live", "xlsx", "market", "companies"],
     inputSchema: objectSchema(
       {

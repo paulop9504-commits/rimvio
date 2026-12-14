@@ -1,5 +1,6 @@
 export type {
   ActionManifest,
+  ActionRole,
   CodingAgentResult,
   EvidenceRecord,
   ExecutionOutcome,
@@ -7,6 +8,7 @@ export type {
   ProductAgentRun,
   StudioProject,
 } from "@/lib/action-platform/types";
+export { ACTION_ROLES, inferActionRole, preferredRolesForUtterance } from "@/lib/action-platform/action-role";
 export { validateActionManifest, validateActionInput } from "@/lib/action-platform/validate";
 export {
   listActions,

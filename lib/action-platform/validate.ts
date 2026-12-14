@@ -129,6 +129,12 @@ export function validateActionManifest(
     }
   }
   if (!Array.isArray(value.permissions)) errors.push("permissions must be an array");
+  if (value.role !== undefined) {
+    const roles = ["data_access", "transform", "compute", "create", "interact", "verify", "recover"];
+    if (!roles.includes(String(value.role))) {
+      errors.push("role must be data_access|transform|compute|create|interact|verify|recover");
+    }
+  }
   if (!isObject(value.runtimeRequirements) || typeof value.runtimeRequirements.network !== "boolean") {
     errors.push("runtimeRequirements.network is required");
   } else if (!["fixture", "api", "browser", "windows-local"].includes(String(value.runtimeRequirements.adapter))) {
