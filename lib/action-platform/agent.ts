@@ -1,5 +1,9 @@
 import { buildCapabilityNeedHint } from "@/lib/action-platform/capability-miss";
-import { discoverHubActions, discoverInactiveActions, parseIntent } from "@/lib/action-platform/discovery";
+import {
+  discoverHubActions,
+  discoverInactiveActions,
+  parseIntent,
+} from "@/lib/action-platform/discovery";
 import { runWithLocalHubPolicy } from "@/lib/action-platform/hybrid/local-hub";
 import { recordCapabilityMiss } from "@/lib/action-platform/runtime";
 import { newId } from "@/lib/action-platform/ids";
@@ -19,6 +23,11 @@ import { trackShopEngage } from "@/lib/unified-resource/engage";
 import { searchHubResources } from "@/lib/resource-discovery/search";
 import { composeFromDiscovery } from "@/lib/resource-composition/compose";
 import { executeCompositionPlan } from "@/lib/resource-composition/execute";
+import {
+  annotatePlanWithIntent,
+  buildTaskGraphFromIntent,
+  stampResourceVersions,
+} from "@/lib/resource-composition/task-graph";
 
 export type ProductAgentOptions = {
   actorId?: string;
@@ -172,17 +181,27 @@ async function runProductAgentBody(
   }
 
   const intent = parseIntent(text);
+  const intentPlanSnapshot: ProductAgentRun["intentPlan"] = {
+    goal: intent.goal,
+    tasks: intent.tasks,
+    needs: intent.needs,
+    outputs: intent.outputs,
+    constraints: intent.constraints,
+    successCriteria: intent.successCriteria,
+    preferredRoles: intent.preferredRoles,
+  };
+  const unboundGraph = buildTaskGraphFromIntent(intent, text);
   phases.push({
     id: "intent",
     label: "목표 분석",
     status: "done",
-    detail: `${intent.goal.slice(0, 120)} · tasks=${intent.tasks.length}`,
+    detail: `${intent.goal.slice(0, 120)} · needs=${intent.needs.join("|")} · outputs=${intent.outputs.join(",")}`,
   });
   phases.push({
     id: "plan",
-    label: "작업 분해",
+    label: "Task Graph",
     status: "done",
-    detail: intent.tasks.join(" → "),
+    detail: `unbound steps=${unboundGraph.steps.length} · ${intent.tasks.join(" → ")}`,
   });
 
   let dataPool: ProductAgentRun["dataPool"];
@@ -324,6 +343,10 @@ async function runProductAgentBody(
         artifacts: [],
         evidenceIds: [],
         dataPool,
+        spineEntered: true,
+        spineContextEventId: spine.contextEventId,
+        intentPlan: intentPlanSnapshot,
+        replanCount: 0,
         message: `Data Pool verified facts: ${factLine}${derivedLine ? ` · derived: ${derivedLine}` : ""}${
           dataPool!.missing.length ? ` · missing: ${dataPool!.missing.join(", ")}` : ""
         }`,
@@ -383,6 +406,8 @@ async function runProductAgentBody(
       dataPool,
       spineEntered: true,
       spineContextEventId: spine.contextEventId,
+      intentPlan: intentPlanSnapshot,
+      replanCount: 0,
       capabilityNeed: {
         goal: need.goal,
         tasks: need.tasks,
@@ -400,8 +425,14 @@ async function runProductAgentBody(
     status: "done",
     detail: hits
       .slice(0, 5)
-      .map((hit) => `${hit.action.id}(${hit.score})`)
+      .map((hit) => `${hit.action.id}@${hit.action.version}(${hit.score})`)
       .join(", "),
+  });
+  phases.push({
+    id: "bind",
+    label: "Need → Resource 바인딩",
+    status: "done",
+    detail: `bound ${hits.length} Discovery hit(s) · intent needs=${intent.needs.join("|")}`,
   });
 
   const discoverySource =
@@ -411,18 +442,32 @@ async function runProductAgentBody(
         ? ("action_registry" as const)
         : resourceDiscovery.source;
 
-  const composition = await composeFromDiscovery({
-    utterance: text,
-    actionHits: hits,
-    resourceHits: resourceDiscovery.hits,
-    discoverySource,
-  });
+  let composition = annotatePlanWithIntent(
+    stampResourceVersions(
+      await composeFromDiscovery({
+        utterance: text,
+        actionHits: hits,
+        resourceHits: resourceDiscovery.hits,
+        discoverySource,
+      }),
+      hits,
+    ),
+    intent,
+  );
 
   phases.push({
     id: "compose",
     label: "Composition",
-    status: composition.steps.some((s) => s.resourceType === "action") ? "done" : "failed",
-    detail: composition.steps.map((s) => `${s.stepId}[g${s.parallelGroup}]`).join(" → "),
+    status: composition.steps.some((s) => s.resourceType === "action" && s.bindingStatus === "bound")
+      ? "done"
+      : "failed",
+    detail: composition.steps
+      .map((s) =>
+        s.resourceVersion
+          ? `${s.resourceId}@${s.resourceVersion}[g${s.parallelGroup}]`
+          : `${s.stepId}[g${s.parallelGroup}]`,
+      )
+      .join(" → "),
   });
 
   const destructivePending = composition.steps.find(
@@ -460,6 +505,10 @@ async function runProductAgentBody(
       executions: [],
       artifacts: [],
       evidenceIds: [],
+      spineEntered: true,
+      spineContextEventId: spine.contextEventId,
+      intentPlan: intentPlanSnapshot,
+      replanCount: 0,
       composition: {
         planId: composition.planId,
         discoverySource: composition.discoverySource,
@@ -471,13 +520,72 @@ async function runProductAgentBody(
     };
   }
 
-  const ran = await executeCompositionPlan(composition, {
+  const execOptions = {
     actorId,
     allowActionExecute: options.allowActionExecute,
     confirmDestructive: options.confirmDestructive,
     dryRun: options.dryRun,
     allowRealShutdown: options.allowRealShutdown,
-  });
+  };
+
+  let ran = await executeCompositionPlan(composition, execOptions);
+  let replanCount = 0;
+
+  // Phase 1: one replan tick — exclude failed ids, rediscover, recompose. Never re-run destructive.
+  const planHasDestructive = composition.steps.some((s) => s.permission.destructive);
+  if (ran.blocked && !planHasDestructive) {
+    const failedIds = new Set(
+      ran.executions.filter((e) => !e.verified || e.status === "failed").map((e) => e.actionId),
+    );
+    for (const step of composition.steps) {
+      if (step.resourceType === "action" && step.resourceId) failedIds.add(step.resourceId);
+    }
+    const rediscovered = (await discoverHubActions(text, 12)).filter(
+      (hit) => !failedIds.has(hit.action.id),
+    );
+    if (rediscovered.length > 0) {
+      replanCount = 1;
+      composition = annotatePlanWithIntent(
+        stampResourceVersions(
+          await composeFromDiscovery({
+            utterance: text,
+            actionHits: rediscovered,
+            resourceHits: resourceDiscovery.hits,
+            discoverySource,
+          }),
+          rediscovered,
+        ),
+        intent,
+      );
+      composition = { ...composition, replanCount: 1 };
+      phases.push({
+        id: "replan",
+        label: "재계획 (1틱)",
+        status: "done",
+        detail: `excluded=${[...failedIds].join(",") || "none"} · rebound ${rediscovered
+          .slice(0, 3)
+          .map((h) => `${h.action.id}@${h.action.version}`)
+          .join(", ")}`,
+      });
+      if (!composition.steps.some((s) => s.permission.destructive)) {
+        ran = await executeCompositionPlan(composition, execOptions);
+      } else {
+        phases.push({
+          id: "replan_guard",
+          label: "재계획 가드",
+          status: "failed",
+          detail: "destructive Action은 재실행하지 않습니다.",
+        });
+      }
+    } else {
+      phases.push({
+        id: "replan",
+        label: "재계획 (1틱)",
+        status: "failed",
+        detail: "대체 Hub Resource 없음 — capability miss 경로 유지",
+      });
+    }
+  }
 
   // Action Runtime evidence first (legacy callers read evidenceIds[0] via readEvidence).
   // Composition evidence lives on run.composition.evidenceId (cev_*).
@@ -526,7 +634,7 @@ async function runProductAgentBody(
     status: ran.blocked ? "failed" : "done",
     detail: ran.blocked
       ? "성공으로 표시하지 않습니다."
-      : `${ran.artifacts.length}개 산출물 · evidence=${evidenceIds.length}`,
+      : `${ran.artifacts.length}개 산출물 · evidence=${evidenceIds.length} · replan=${replanCount}`,
   });
 
   const modes = new Set(ran.executions.map((execution) => execution.dataMode));
@@ -565,6 +673,8 @@ async function runProductAgentBody(
     dataPool,
     spineEntered: true,
     spineContextEventId: spine.contextEventId,
+    intentPlan: intentPlanSnapshot,
+    replanCount,
     composition: {
       planId: composition.planId,
       discoverySource: composition.discoverySource,

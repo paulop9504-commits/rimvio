@@ -206,6 +206,18 @@ export type ProductAgentRun = {
   /** ADR-045 — Hub Agent entered One Agent Runtime spine. */
   spineEntered?: boolean;
   spineContextEventId?: string;
+  /** Phase 1 IntentPlan snapshot (Needs only — no Action ids). */
+  intentPlan?: {
+    goal: string;
+    tasks: string[];
+    needs: string[];
+    outputs: string[];
+    constraints: Record<string, string>;
+    successCriteria: string[];
+    preferredRoles: string[];
+  };
+  /** Phase 1 — agent-level replan ticks used (max 1). */
+  replanCount?: number;
   /** A2 — structured Hub gap when no executable Action (never invent ids). */
   capabilityNeed?: {
     goal: string;

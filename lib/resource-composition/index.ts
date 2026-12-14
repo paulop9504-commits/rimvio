@@ -5,10 +5,17 @@ export type {
   CompositionValidation,
   IoMapping,
   RelationKind,
+  StepCapabilityNeed,
 } from "@/lib/resource-composition/types";
 export { validateCompositionPlan, validateCompositionDag } from "@/lib/resource-composition/validate";
 export { composeFromDiscovery } from "@/lib/resource-composition/compose";
 export { executeCompositionPlan } from "@/lib/resource-composition/execute";
+export {
+  annotatePlanWithIntent,
+  bindDiscoveryToTaskGraph,
+  buildTaskGraphFromIntent,
+  stampResourceVersions,
+} from "@/lib/resource-composition/task-graph";
 export {
   addCompositionStep,
   connectCompositionSteps,

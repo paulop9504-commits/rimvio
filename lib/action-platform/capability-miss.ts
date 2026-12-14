@@ -24,27 +24,40 @@ export type CapabilityNeedHint = {
  */
 export function buildCapabilityNeedHint(utterance: string): CapabilityNeedHint {
   const intent = parseIntent(utterance);
-  const preferredRoles = preferredRolesForUtterance(utterance);
+  const preferredRoles =
+    intent.preferredRoles.length > 0 ? intent.preferredRoles : preferredRolesForUtterance(utterance);
   const role = preferredRoles[0] ?? "create";
-  const requiredOutputs: string[] = [];
-  if (/엑셀|xlsx|보고서|리포트/i.test(utterance)) requiredOutputs.push("xlsx");
-  if (/표|table|csv/i.test(utterance)) requiredOutputs.push("table");
-  if (/이미지|그림|png|jpg/i.test(utterance)) requiredOutputs.push("image");
-  if (requiredOutputs.length === 0) requiredOutputs.push("artifact");
+  const requiredOutputs =
+    intent.outputs.length > 0
+      ? intent.outputs
+      : (() => {
+          const out: string[] = [];
+          if (/엑셀|xlsx|보고서|리포트/i.test(utterance)) out.push("xlsx");
+          if (/표|table|csv/i.test(utterance)) out.push("table");
+          if (/이미지|그림|png|jpg/i.test(utterance)) out.push("image");
+          if (out.length === 0) out.push("artifact");
+          return out;
+        })();
 
   const inputHints: string[] = [];
   if (/삼성|종목|주가|기업/i.test(utterance)) inputHints.push("entity_or_ticker");
   if (/기간|년|분기|10\s*년/i.test(utterance)) inputHints.push("period");
   if (/이동평균|지표|수익률/i.test(utterance)) inputHints.push("indicators");
+  for (const key of Object.keys(intent.constraints)) {
+    if (!inputHints.includes(key)) inputHints.push(key);
+  }
   if (inputHints.length === 0) inputHints.push("query");
 
   const domain =
-    intent.needs.find((n) => ["commerce", "research", "financial", "system"].includes(n)) ??
+    intent.needs.find((n) =>
+      ["commerce", "research", "financial", "system", "desktop_drawing", "interact"].includes(n),
+    ) ??
     intent.needs[0] ??
     "general";
 
-  const suggestedIntent =
-    intent.needs.includes("price") || intent.needs.includes("commerce")
+  const suggestedIntent = intent.needs.includes("desktop_drawing")
+    ? "desktop_drawing"
+    : intent.needs.includes("price") || intent.needs.includes("commerce")
       ? "price_compare_or_shop"
       : intent.needs.includes("system_shutdown")
         ? "system_shutdown"
@@ -57,8 +70,13 @@ export function buildCapabilityNeedHint(utterance: string): CapabilityNeedHint {
     "Hub Registry에 이 요청을 수행할 실행 가능 Action이 없습니다.",
     `필요 능력 힌트: domain=${domain} role=${roleLine} outputs=${requiredOutputs.join(",")}`,
     `등록 제안 intent=${suggestedIntent} (Core에 하드코딩하지 말고 Studio→Hub Publish).`,
+    intent.successCriteria.length
+      ? `성공 기준: ${intent.successCriteria.slice(0, 3).join(", ")}.`
+      : "",
     "Runtime은 호출하지 않았습니다.",
-  ].join(" ");
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return {
     goal: intent.goal,

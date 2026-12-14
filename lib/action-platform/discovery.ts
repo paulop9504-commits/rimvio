@@ -9,7 +9,7 @@ import {
 } from "@/lib/action-platform/discovery-embed";
 import { listExecutableActions, listInactiveActions } from "@/lib/action-platform/registry";
 import type { ActionDeployment } from "@/lib/action-platform/registry";
-import type { ActionManifest } from "@/lib/action-platform/types";
+import type { ActionManifest, ActionRole } from "@/lib/action-platform/types";
 
 export type DiscoveryHit = {
   action: ActionManifest;
@@ -20,55 +20,128 @@ export type DiscoveryHit = {
   embeddingSimilarity?: number;
 };
 
+/**
+ * Structured Hub intent — expresses capability Needs, never Action ids.
+ * Discovery binds Needs → Hub resourceId@version.
+ */
 export type IntentPlan = {
   goal: string;
   tasks: string[];
+  /** Capability nouns (market_data, desktop_drawing, …) — not Manifest ids. */
   needs: string[];
+  /** Expected artifact kinds (xlsx, image, table, …). */
+  outputs: string[];
+  /** Soft constraints (color, application class, location) — never Action ids. */
+  constraints: Record<string, string>;
+  successCriteria: string[];
+  preferredRoles: ActionRole[];
 };
+
+/** True when a string looks like a Hub Action / resource id (must not appear in Intent needs). */
+export function looksLikeInventedActionId(value: string): boolean {
+  const v = value.trim();
+  if (!v) return false;
+  if (/^[a-z][a-z0-9_]*\.[a-z0-9_.-]+$/i.test(v)) return true;
+  if (/^(act_|ur_|res_|action\.)/i.test(v)) return true;
+  return false;
+}
 
 /** Turn NL into coarse tasks + capability needs (deterministic MVP). */
 export function parseIntent(utterance: string): IntentPlan {
   const goal = utterance.trim().slice(0, 240);
   const tasks: string[] = [];
   const needs: string[] = [];
+  const outputs: string[] = [];
+  const constraints: Record<string, string> = {};
+  const successCriteria: string[] = [];
   const text = utterance.toLowerCase();
 
   if (/주가|주식|시세|semiconductor|반도체|종목/.test(utterance) || /stock|market/.test(text)) {
     tasks.push("시장·주가 데이터 확보");
     needs.push("market_data", "research");
+    outputs.push("quotes_or_table");
+    successCriteria.push("market_or_quote_data_obtained");
   }
   if (/재무|재무제표|financial/.test(utterance)) {
     tasks.push("재무 데이터 확보");
     needs.push("financial");
+    outputs.push("financial_metrics");
+    successCriteria.push("verified_financial_facts_or_action_output");
   }
   if (/뉴스|동향|조사|research|뉴스/.test(utterance)) {
     tasks.push("뉴스·이슈 조사");
     needs.push("research", "news");
+    outputs.push("brief");
+    successCriteria.push("research_brief_produced");
   }
   if (/가격|최저가|판매처|쿠팡|상품/.test(utterance)) {
     tasks.push("가격·판매처 비교");
     needs.push("commerce", "price");
+    outputs.push("price_table");
+    successCriteria.push("price_comparison_artifact");
   }
   if (/엑셀|excel|xlsx|보고서|리포트/.test(utterance)) {
     tasks.push("표·보고서 산출물 생성");
     needs.push("xlsx", "office");
+    outputs.push("xlsx");
+    successCriteria.push("xlsx_or_table_artifact_verified");
   }
   if (/글자\s*수|단어\s*수|문장\s*수|텍스트.{0,8}분석|text\s*stats/i.test(utterance)) {
     tasks.push("텍스트 통계 분석");
-    needs.push("analysis");
+    needs.push("analysis", "text_stats");
+    outputs.push("stats");
+    successCriteria.push("text_stats_returned");
   } else if (/분석/.test(utterance)) {
     tasks.push("데이터 분석·정리");
     needs.push("analysis");
+    outputs.push("analysis");
+    successCriteria.push("analysis_output_verified");
+  }
+  // Desktop drawing capability Need — never invent paint.draw_rocket Action id.
+  if (
+    /그림판|microsoft\s*paint|\bpaint\b/i.test(utterance) ||
+    (/로켓|rocket/i.test(utterance) && /그려|draw|그림/i.test(utterance))
+  ) {
+    tasks.push("데스크톱 드로잉 능력으로 이미지 생성");
+    needs.push("desktop_drawing", "interact");
+    outputs.push("image");
+    constraints.application_class = "desktop_paint_or_equivalent";
+    if (/빨간|빨강|red/i.test(utterance)) constraints.color = "red";
+    if (/로켓|rocket/i.test(utterance)) constraints.subject = "rocket";
+    if (/바탕\s*화면|desktop/i.test(utterance)) constraints.save_location = "desktop";
+    successCriteria.push("desktop_drawing_capability_bound", "image_artifact_verified");
   }
   if (isShutdownUtterance(utterance)) {
     tasks.push("Windows 시스템 종료");
     needs.push("system_shutdown", "shutdown", "system");
+    outputs.push("shutdown_ack");
+    constraints.destructive = "true";
+    successCriteria.push("shutdown_accepted_or_dry_run");
   }
   if (tasks.length === 0) {
-    tasks.push("요청에 맞는 Hub Action 찾기");
+    tasks.push("요청에 맞는 Hub 능력 찾기");
     needs.push("general");
+    outputs.push("artifact");
+    successCriteria.push("hub_action_bound_and_verified");
   }
-  return { goal, tasks, needs: [...new Set(needs)] };
+
+  const preferredRoles = preferredRolesForUtterance(utterance);
+  const plan: IntentPlan = {
+    goal,
+    tasks,
+    needs: [...new Set(needs)],
+    outputs: [...new Set(outputs)],
+    constraints,
+    successCriteria: [...new Set(successCriteria)],
+    preferredRoles,
+  };
+
+  for (const need of plan.needs) {
+    if (looksLikeInventedActionId(need)) {
+      throw new Error(`IntentPlan must not invent Action ids (needs=${need})`);
+    }
+  }
+  return plan;
 }
 
 /** Explicit PC power-off requests only — Agent must not invent shutdown. */

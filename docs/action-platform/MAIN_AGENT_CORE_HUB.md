@@ -139,8 +139,24 @@ Paint rocket demo = Hub Actions (`desktop.*`) + Desktop adapter — **Core에 �
 | **A3** | Recovery: alternative_to re-dispatch once | ✅ post-verify once in `executeCompositionPlan` |
 | **A4** | One new Hub Action without Core id hardcode | ✅ HUB_EXTENSIBILITY_E2E green |
 | **B** | `runProductAgent` → spine ingress | ✅ `SPINE_LEGACY_INGRESS` + `spineIngressFromLegacy("action-platform")` |
+| **P1** | IntentPlan · Task Graph · Need bind · Loop · replan 1틱 | ✅ see § Phase 1 below |
 | **C** | Postgres dual-write live | after Supabase restore (deferred) |
 | **D** | Desktop Interact Action (Paint) | separate Hub package |
+
+## Phase 1 status (2026-12-14 Asia/Seoul)
+
+Shipped **in place** (no `src/agent/`, no new Runtime):
+
+| Item | Implementation |
+|---|---|
+| IntentPlan | `discovery.parseIntent` — goal · tasks · needs · outputs · constraints · successCriteria · preferredRoles; `looksLikeInventedActionId` guard |
+| Task Graph | `resource-composition/task-graph.ts` — unbound skeleton + annotate/bind/stamp versions |
+| Need → Hub bind | Discovery hits → `resourceId@version` on Composition steps (`bindingStatus`) |
+| Agent Loop | `runProductAgent` phases: spine → intent → plan → discover → **bind** → compose → execute → verify → outcome · **replan** (max 1, no destructive) |
+| Evidence / miss | A2 capability miss + composition evidence unchanged; unbound invoke fails validation |
+| Tests | `scripts/test-agent-phase1-intent-loop.ts` · still `test-agent-hub-a2-a3-spine` |
+
+**Out of Phase 1:** PG Action registry live · Code/Desktop/Browser adapters · Paint Hub Action · multi-tick Reflection.
 
 ## 8. Cursor implementation prompts (copy)
 

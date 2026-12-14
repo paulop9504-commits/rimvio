@@ -69,6 +69,15 @@ function validateIo(steps: CompositionStep[]): string[] {
 function validatePermissions(steps: CompositionStep[]): string[] {
   const errors: string[] = [];
   for (const step of steps) {
+    if (
+      step.consumeMode === "invoke" &&
+      step.resourceType === "action" &&
+      (step.bindingStatus === "unbound" ||
+        step.bindingStatus === "miss" ||
+        !step.resourceId.trim())
+    ) {
+      errors.push(`unbound_resource:${step.stepId}`);
+    }
     if (step.permission.destructive && step.permission.requiresConfirmation === false) {
       errors.push(`permission_destructive_unconfirmed:${step.stepId}`);
     }

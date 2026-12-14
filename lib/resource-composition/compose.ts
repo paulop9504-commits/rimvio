@@ -91,12 +91,15 @@ export async function composeFromDiscovery(input: {
     steps.push({
       stepId: `act_${first.action.id}`,
       resourceId: first.action.id,
+      resourceVersion: first.action.version,
       resourceType: "action",
       title: first.action.name,
       consumeMode: "invoke",
       dependsOn: [],
       inputMapping: [],
       outputKeys: outputKeys(first.action),
+      inputContract: first.action.inputSchema.required ?? inputKeys(first.action),
+      outputContract: outputKeys(first.action),
       runtime: first.action.runtimeRequirements.adapter,
       permission: {
         requiresConfirmation: true,
@@ -105,6 +108,7 @@ export async function composeFromDiscovery(input: {
       },
       verification: first.action.evidence.required,
       recovery: { allowRetry: false, alternativeResourceIds: alts },
+      bindingStatus: "bound",
       parallelGroup: 0,
       reason: `exclusive destructive · score ${first.score}`,
     });
@@ -187,12 +191,15 @@ export async function composeFromDiscovery(input: {
     steps.push({
       stepId,
       resourceId: hit.action.id,
+      resourceVersion: hit.action.version,
       resourceType: "action",
       title: hit.action.name,
       consumeMode: "invoke",
       dependsOn,
       inputMapping,
       outputKeys: outputKeys(hit.action),
+      inputContract: hit.action.inputSchema.required ?? inputKeys(hit.action),
+      outputContract: outputKeys(hit.action),
       runtime: hit.action.runtimeRequirements.adapter,
       permission: {
         requiresConfirmation: hit.action.permissions.some((p) => p.requiresConfirmation),
@@ -204,6 +211,7 @@ export async function composeFromDiscovery(input: {
         allowRetry: true,
         alternativeResourceIds: await findAlternativeResourceIds(hit.action.id),
       },
+      bindingStatus: "bound",
       parallelGroup: dataStepIds.length > 0 ? 1 : 0,
       reason: `discover score ${hit.score} (${hit.reasons.slice(0, 3).join(", ") || "match"})`,
     });
@@ -241,12 +249,15 @@ export async function composeFromDiscovery(input: {
     steps.push({
       stepId,
       resourceId: hit.action.id,
+      resourceVersion: hit.action.version,
       resourceType: "action",
       title: hit.action.name,
       consumeMode: "invoke",
       dependsOn,
       inputMapping,
       outputKeys: outputKeys(hit.action),
+      inputContract: hit.action.inputSchema.required ?? inputKeys(hit.action),
+      outputContract: outputKeys(hit.action),
       runtime: hit.action.runtimeRequirements.adapter,
       permission: {
         requiresConfirmation: hit.action.permissions.some((p) => p.requiresConfirmation),
@@ -258,6 +269,7 @@ export async function composeFromDiscovery(input: {
         allowRetry: true,
         alternativeResourceIds: await findAlternativeResourceIds(hit.action.id),
       },
+      bindingStatus: "bound",
       parallelGroup: dependsOn.length ? (dataStepIds.length > 0 ? 2 : 1) : wave0StepIds.length ? 1 : 0,
       reason: `compose after ${dependsOn.join(",") || "independent"} · score ${hit.score}`,
     });
@@ -268,12 +280,15 @@ export async function composeFromDiscovery(input: {
     steps.push({
       stepId: `act_${hit.action.id}`,
       resourceId: hit.action.id,
+      resourceVersion: hit.action.version,
       resourceType: "action",
       title: hit.action.name,
       consumeMode: "invoke",
       dependsOn: dataStepIds,
       inputMapping: [],
       outputKeys: outputKeys(hit.action),
+      inputContract: hit.action.inputSchema.required ?? inputKeys(hit.action),
+      outputContract: outputKeys(hit.action),
       runtime: hit.action.runtimeRequirements.adapter,
       permission: {
         requiresConfirmation: hit.action.permissions.some((p) => p.requiresConfirmation),
@@ -282,6 +297,7 @@ export async function composeFromDiscovery(input: {
       },
       verification: hit.action.evidence.required,
       recovery: { allowRetry: true, alternativeResourceIds: [] },
+      bindingStatus: "bound",
       parallelGroup: 0,
       reason: `single Action · score ${hit.score}`,
     });
