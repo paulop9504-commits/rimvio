@@ -36,6 +36,7 @@ import {
 import { platformRequestUnsupported } from "@/lib/action-platform/need-gate";
 import { withExecutionHonesty } from "@/lib/action-platform/execution-honesty";
 import { withDesktopExecutionContract } from "@/lib/action-platform/desktop-execution-contract";
+import { productUtteranceAsksForStudio, STUDIO_BOUNDARY_MESSAGE } from "@/lib/action-platform/agent-boundary";
 
 function taskProgressFor(input: {
   status: "succeeded" | "failed";
@@ -118,6 +119,22 @@ export async function runProductAgent(
       : options.environment === "saas"
         ? false
         : undefined);
+  if (productUtteranceAsksForStudio(utterance)) {
+    return {
+      id: newId("run"),
+      utterance,
+      status: "failed",
+      dataMode: "none",
+      executionMode: "unsupported",
+      phases: [{ id: "boundary", label: "Studio", status: "skipped", detail: STUDIO_BOUNDARY_MESSAGE }],
+      plan: [],
+      executions: [],
+      artifacts: [],
+      evidenceIds: [],
+      spineEntered: false,
+      message: STUDIO_BOUNDARY_MESSAGE,
+    };
+  }
   return runWithLocalHubPolicy(includeLocalHub, async () => {
     const run = await runProductAgentBody(utterance, options);
     const honest = withExecutionHonesty(run, { dryRunRequested: options.dryRun === true });

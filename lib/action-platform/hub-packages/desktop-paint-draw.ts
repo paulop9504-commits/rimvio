@@ -95,6 +95,17 @@ export function buildDesktopPaintDrawManifest(): ActionManifest {
   };
 }
 
+let paintHandlerReady: Promise<{ actionId: string }> | null = null;
+
+/** The web Agent route must register this handler once. Discovery alone does not execute it. */
+export function ensureDesktopPaintHandler(): Promise<{ actionId: string }> {
+  paintHandlerReady ??= installDesktopPaintDrawHubPackage().catch((error: unknown) => {
+    paintHandlerReady = null;
+    throw error;
+  });
+  return paintHandlerReady;
+}
+
 /** Publish + register Runtime handler. */
 export async function installDesktopPaintDrawHubPackage(): Promise<{ actionId: string }> {
   const manifest = buildDesktopPaintDrawManifest();

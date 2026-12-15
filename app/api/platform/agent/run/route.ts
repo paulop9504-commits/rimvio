@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runProductAgent } from "@/lib/action-platform/agent";
+import { ensureDesktopPaintHandler } from "@/lib/action-platform/hub-packages/desktop-paint-draw";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ ok: false, message: "JSON이 아닙니다." }, { status: 400 });
   }
+  await ensureDesktopPaintHandler();
   const run = await runProductAgent(body.utterance ?? "", {
     actorId: body.actorId ?? "guest",
     confirmDestructive: body.confirmDestructive,

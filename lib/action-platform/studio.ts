@@ -1,4 +1,4 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { guidelineIssues } from "@/lib/action-platform/guideline";
 import { publishReleasePackage } from "@/lib/action-platform/release-package";
@@ -78,6 +78,7 @@ async function walkFiles(root: string, prefix = ""): Promise<Array<{ path: strin
   for (const entry of entries) {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     const abs = path.join(root, entry.name);
+    if (entry.name.startsWith(".")) continue;
     if (entry.isDirectory()) {
       files.push(...(await walkFiles(abs, rel)));
       continue;
@@ -101,6 +102,21 @@ export async function writeProjectFile(id: string, rel: string, contents: string
   const abs = path.join(filesDir(id), ...safe.split("/"));
   await ensureDir(path.dirname(abs));
   await writeFile(abs, contents, "utf8");
+  const project = await loadProject(id);
+  if (!project) throw new Error("프로젝트가 없습니다.");
+  project.updatedAt = new Date().toISOString();
+  await saveProject(project);
+}
+
+export async function deleteProjectFile(id: string, rel: string): Promise<void> {
+  const safe = safeRelativeFile(rel);
+  const root = path.resolve(filesDir(id));
+  const abs = path.resolve(root, ...safe.split("/"));
+  const relative = path.relative(root, abs);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("허용되지 않는 파일 경로입니다.");
+  }
+  await unlink(abs);
   const project = await loadProject(id);
   if (!project) throw new Error("프로젝트가 없습니다.");
   project.updatedAt = new Date().toISOString();

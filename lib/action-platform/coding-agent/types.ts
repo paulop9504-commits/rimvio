@@ -27,8 +27,16 @@ export type AgentLoopStage =
 export type AgentToolName =
   | "project.inspect"
   | "project.search"
+  | "project.search_code"
+  | "project.list_files"
+  | "project.get_file_tree"
+  | "project.get_project_info"
   | "project.read_file"
   | "project.read_context"
+  | "project.write_file"
+  | "project.apply_patch"
+  | "project.create_file"
+  | "project.rename_file"
   | "file.create"
   | "file.patch"
   | "file.rename"
@@ -36,8 +44,11 @@ export type AgentToolName =
   | "code.apply_diff"
   | "code.inspect_diff"
   | "terminal.run"
+  | "terminal.get_output"
+  | "terminal.get_process_status"
   | "build.run"
   | "test.run"
+  | "test.get_results"
   | "lint.run"
   | "typecheck.run"
   | "sandbox.start"
@@ -58,7 +69,9 @@ export type AgentToolName =
   | "browser.navigate"
   | "browser.set_viewport"
   | "browser.close"
+  | "git.status"
   | "git.diff"
+  | "git.log"
   | "git.rollback"
   | "task.update_plan"
   | "task.ask_user"
@@ -128,7 +141,7 @@ export type Checkpoint = {
 
 export type ApprovalRequest = {
   id: string;
-  kind: "delete_file" | "network" | "deploy" | "destructive";
+  kind: "delete_file" | "network" | "deploy" | "destructive" | "terminal";
   message: string;
   status: "pending" | "approved" | "rejected";
   createdAt: string;
@@ -186,6 +199,7 @@ export type AgentTask = {
   modelSelectionReason: string | null;
   browserSessionId: string | null;
   llmUsed: boolean;
+  terminalLog: string | null;
 };
 
 export type ToolResult = {

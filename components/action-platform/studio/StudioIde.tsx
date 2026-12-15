@@ -18,6 +18,7 @@ import {
 import { StudioSearchModal } from "@/components/action-platform/studio/search/StudioSearchModal";
 import { useStudioProject } from "@/components/action-platform/studio/hooks/useStudioProject";
 import { useStudioAgent } from "@/components/action-platform/studio/hooks/useStudioAgent";
+import { studioFileLanguage } from "@/lib/action-platform/studio-file-language";
 import type { ResourcePassport } from "@/lib/resource-pools/types";
 import {
   workspaceKindForResource,
@@ -155,12 +156,18 @@ export function StudioIde({ projectId }: { projectId: string }) {
   async function handleRun() {
     setLocalError(null);
     try {
+      const runner = selected ? studioFileLanguage(selected).runner : "action";
       if (dirty) await save();
+      if (selected && (runner === "python" || runner === "javascript")) {
+        await agent.runFile(selected);
+        setConsoleTab("terminal");
+        return;
+      }
       await agent.runTest();
       setConsoleTab("terminal");
       await project.reload();
     } catch (reason) {
-      setLocalError(reason instanceof Error ? reason.message : "테스트 실패");
+      setLocalError(reason instanceof Error ? reason.message : "실행 실패");
     }
   }
 
@@ -330,7 +337,7 @@ export function StudioIde({ projectId }: { projectId: string }) {
               tabs={openTabs}
               selected={selected}
               dirty={dirty}
-              crumbs={selected ? selected.split("/") : []}
+              crumbs={selected ? [...selected.split("/"), studioFileLanguage(selected).label] : []}
               pending={agent.pending}
               onSelect={openFile}
               onSave={() => void save()}
@@ -386,6 +393,7 @@ export function StudioIde({ projectId }: { projectId: string }) {
               onSubmit={() => void handleAgent()}
               onOpenCode={() => openFile("action.json")}
               onDeployFocus={() => setRail("deploy")}
+              onCancel={() => void agent.cancel()}
             />
           </div>
           {selectedResource ? (

@@ -82,6 +82,8 @@ export async function POST(request: Request, { params }: Params) {
         iteration: task.iteration,
         repairAttempts: task.repairAttempts.length,
         toolCalls: task.toolCalls.length,
+        terminalLog: task.terminalLog,
+        approvals: task.approvalRequests,
         modelMode: task.modelMode,
         selectedProvider: task.selectedProvider,
         selectedModel: task.selectedModel,

@@ -51,7 +51,7 @@ export function EditorTabs({
           disabled={pending !== null}
           className="rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] text-emerald-200 disabled:opacity-40"
         >
-          {pending === "test" ? "Running…" : "▶ Run"}
+          {pending === "test" || pending === "run" ? "Running…" : "▶ Run"}
         </button>
       </div>
       <div className="border-b border-white/5 px-3 py-1 text-[10px] text-zinc-500">

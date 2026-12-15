@@ -24,6 +24,7 @@ export function StudioAssistant({
   onSubmit,
   onOpenCode,
   onDeployFocus,
+  onCancel,
 }: {
   mode: AgentMode;
   setMode: (mode: AgentMode) => void;
@@ -41,6 +42,7 @@ export function StudioAssistant({
   onSubmit: () => void;
   onOpenCode: () => void;
   onDeployFocus: () => void;
+  onCancel: () => void;
 }) {
   return (
     <section className="flex h-full min-h-0 w-full flex-col bg-[#0e0e13]">
@@ -81,7 +83,14 @@ export function StudioAssistant({
         ))}
         {task ? (
           <div className="rounded-xl border border-white/10 bg-[#14141a] p-3">
-            <p className="text-[11px] font-medium text-zinc-300">Action 개발 진행</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium text-zinc-300">작업 진행</p>
+              {task.status === "running" ? (
+                <button type="button" onClick={onCancel} className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-zinc-200">
+                  중단
+                </button>
+              ) : null}
+            </div>
             <ul className="mt-2 space-y-1.5 text-[11px]">
               {task.executionPlan.map((step) => (
                 <li key={step.id} className="flex gap-2">
@@ -103,6 +112,15 @@ export function StudioAssistant({
                 </li>
               ))}
             </ul>
+            {task.modifiedFiles.length > 0 ? (
+              <p className="mt-2 text-[10px] text-zinc-500">변경 {task.modifiedFiles.join(", ")}</p>
+            ) : null}
+            {task.terminalLog ? (
+              <pre className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap text-[10px] text-zinc-400">{task.terminalLog}</pre>
+            ) : null}
+            {task.approvals?.some((item) => item.status === "pending") ? (
+              <p className="mt-2 text-[10px] text-amber-200">승인 필요: {task.approvals.find((item) => item.status === "pending")?.message}</p>
+            ) : null}
             {task.status === "completed" && task.guideline?.passed ? (
               <div className="mt-3 rounded-lg bg-violet-500/15 p-2">
                 <p className="text-[11px] font-medium text-violet-100">{projectName || "Action"} generated</p>

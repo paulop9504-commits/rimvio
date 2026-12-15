@@ -2,10 +2,19 @@ import { guidelineIssues } from "@/lib/action-platform/guideline";
 import { executeAction } from "@/lib/action-platform/runtime";
 import { newId } from "@/lib/action-platform/store";
 import {
+  deleteProjectFile,
   listProjectFiles,
   writeProjectFile,
   inspectProject,
 } from "@/lib/action-platform/studio";
+import {
+  assertInsideProjectDelete,
+  assertInsideProjectWrite,
+  getTrackedProcess,
+  projectFileTree,
+  runFoundationCommand,
+  runProjectGit,
+} from "@/lib/action-platform/coding-agent/foundation";
 import { validateActionManifest } from "@/lib/action-platform/validate";
 import type { ActionManifest, ReleasePackage } from "@/lib/action-platform/types";
 import { writeJson, ensureDir, platformRoot, safeSegment } from "@/lib/action-platform/store";
@@ -116,6 +125,75 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
       },
     },
     {
+      name: "project.list_files",
+      description: "List project file paths",
+      shipped: true,
+      async execute(task) {
+        const files = await listProjectFiles(task.projectId);
+        const paths = files.map((file) => file.path);
+        return { ok: true, output: { paths }, message: `${paths.length} files` };
+      },
+    },
+    {
+      name: "project.get_file_tree",
+      description: "Project file tree",
+      shipped: true,
+      async execute(task) {
+        const files = await listProjectFiles(task.projectId);
+        const tree = projectFileTree(files.map((file) => file.path));
+        return { ok: true, output: { tree }, message: `${files.length} files` };
+      },
+    },
+    {
+      name: "project.get_project_info",
+      description: "Project summary",
+      shipped: true,
+      async execute(task) {
+        const index = await buildProjectIndex(task.projectId);
+        return { ok: true, output: index as unknown as Record<string, unknown>, message: `${index.files.length} files` };
+      },
+    },
+    {
+      name: "project.search_code",
+      description: "Search file paths and contents",
+      shipped: true,
+      async execute(task, input) {
+        return createToolRegistry().get("project.search")!.execute(task, input);
+      },
+    },
+    {
+      name: "project.write_file",
+      description: "Write a file inside the project workspace",
+      shipped: true,
+      async execute(task, input) {
+        return createToolRegistry().get("file.create")!.execute(task, input);
+      },
+    },
+    {
+      name: "project.create_file",
+      description: "Create a file inside the project workspace",
+      shipped: true,
+      async execute(task, input) {
+        return createToolRegistry().get("file.create")!.execute(task, input);
+      },
+    },
+    {
+      name: "project.apply_patch",
+      description: "Replace an exact string in a project file",
+      shipped: true,
+      async execute(task, input) {
+        return createToolRegistry().get("file.patch")!.execute(task, input);
+      },
+    },
+    {
+      name: "project.rename_file",
+      description: "Rename a file inside the project workspace",
+      shipped: true,
+      async execute(task, input) {
+        return createToolRegistry().get("file.rename")!.execute(task, { from: input.from ?? input.path, to: input.to });
+      },
+    },
+    {
       name: "file.create",
       description: "Create or overwrite a file in the project sandbox",
       shipped: true,
@@ -125,7 +203,12 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
         if (!rel) return { ok: false, output: {}, message: "path required" };
         const before = await listProjectFiles(task.projectId);
         const existed = before.some((file) => file.path === rel);
-        await writeProjectFile(task.projectId, rel, contents);
+        try {
+          await assertInsideProjectWrite(task.projectId, rel, contents);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "쓸 수 없습니다.";
+          return { ok: false, output: { path: rel }, message };
+        }
         trackFileWrite(task, rel, existed);
         await appendEvent(task.id, {
           type: "file_written",
@@ -166,8 +249,13 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
         const files = await listProjectFiles(task.projectId);
         const file = files.find((item) => item.path === from);
         if (!file) return { ok: false, output: {}, message: `missing ${from}` };
-        await writeProjectFile(task.projectId, to, file.contents);
-        await writeProjectFile(task.projectId, from, "");
+        try {
+          await assertInsideProjectWrite(task.projectId, to, file.contents);
+          await assertInsideProjectDelete(task.projectId, from);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "이름을 바꿀 수 없습니다.";
+          return { ok: false, output: { from, to }, message };
+        }
         trackFileWrite(task, to, false);
         trackFileWrite(task, from, true);
         return { ok: true, output: { from, to }, message: `renamed ${from} → ${to}` };
@@ -197,7 +285,13 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
           });
           return { ok: false, output: { approvalId: approval.id }, message: "approval required" };
         }
-        return notShipped("file.delete(approved)");
+        try {
+          await deleteProjectFile(task.projectId, String(input.path ?? ""));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "삭제할 수 없습니다.";
+          return { ok: false, output: {}, message };
+        }
+        return { ok: true, output: { path: String(input.path ?? "") }, message: `deleted ${String(input.path ?? "")}` };
       },
     },
     {
@@ -237,29 +331,64 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
       description: "Run allowlisted sandbox command aliases",
       shipped: true,
       async execute(task, input) {
-        const command = String(input.command ?? "").trim().toLowerCase();
-        if (!ALLOWED_TERMINAL.has(command)) {
-          return {
-            ok: false,
-            output: { allowed: [...ALLOWED_TERMINAL] },
-            message: `command not allowlisted: ${command}`,
-          };
-        }
-        if (command === "test" || command === "verify") {
-          return createToolRegistry().get("test.run")!.execute(task, {});
-        }
-        if (command === "build" || command === "typecheck" || command === "lint" || command === "package") {
+        const command = String(input.command ?? "").trim();
+        const alias = command.toLowerCase();
+        if (ALLOWED_TERMINAL.has(alias)) {
+          if (alias === "test" || alias === "verify") {
+            return createToolRegistry().get("test.run")!.execute(task, {});
+          }
           const loaded = await readManifestFromProject(task.projectId);
           if (!loaded.manifest) {
             return { ok: false, output: { errors: loaded.errors }, message: loaded.errors.join("; ") };
           }
           return {
             ok: true,
-            output: { command, status: "ok", note: "declarative Action package — no host npm invoked" },
-            message: `${command} ok (manifest present)`,
+            output: { command: alias, status: "ok", note: "declarative Action package — no host npm invoked" },
+            message: `${alias} ok (manifest present)`,
           };
         }
-        return { ok: false, output: {}, message: "unhandled" };
+        const ran = await runFoundationCommand({
+          projectId: task.projectId,
+          taskId: task.id,
+          command,
+          approved: input.approved === true,
+        });
+        if (ran.output.decision === "approve") {
+          task.approvalRequests.push({
+            id: newId("apr"),
+            kind: "terminal",
+            message: ran.message,
+            status: "pending",
+            createdAt: new Date().toISOString(),
+          });
+          task.status = "waiting_approval";
+        }
+        task.terminalLog = [ran.output.stdout, ran.output.stderr].filter(Boolean).join("\n") || task.terminalLog;
+        return ran;
+      },
+    },
+    {
+      name: "terminal.get_output",
+      description: "Read captured output of a terminal process",
+      shipped: true,
+      async execute(_task, input) {
+        const proc = getTrackedProcess(String(input.processId ?? ""));
+        if (!proc) return { ok: false, output: {}, message: "프로세스가 없습니다." };
+        return {
+          ok: true,
+          output: { processId: proc.id, status: proc.status, stdout: proc.stdout, stderr: proc.stderr, exitCode: proc.exitCode },
+          message: proc.status,
+        };
+      },
+    },
+    {
+      name: "terminal.get_process_status",
+      description: "Read whether a terminal process is running",
+      shipped: true,
+      async execute(_task, input) {
+        const proc = getTrackedProcess(String(input.processId ?? ""));
+        if (!proc) return { ok: false, output: {}, message: "프로세스가 없습니다." };
+        return { ok: true, output: { processId: proc.id, status: proc.status, exitCode: proc.exitCode }, message: proc.status };
       },
     },
     {
@@ -315,6 +444,18 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
           ok,
           output: task.testResults,
           message: ok ? "tests verified" : `tests failed: ${result.guideline.issues.join("; ") || "verification"}`,
+        };
+      },
+    },
+    {
+      name: "test.get_results",
+      description: "Return the last test result recorded on the task",
+      shipped: true,
+      async execute(task) {
+        return {
+          ok: task.testResults !== null,
+          output: { testResults: task.testResults },
+          message: task.testResults ? "test results" : "테스트 결과가 없습니다.",
         };
       },
     },
@@ -600,11 +741,27 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
       },
     },
     {
+      name: "git.status",
+      description: "Git status inside this workspace only",
+      shipped: true,
+      async execute(task) {
+        return runProjectGit(task.projectId, ["status", "--short"]);
+      },
+    },
+    {
       name: "git.diff",
-      description: "Git diff",
-      shipped: false,
-      async execute() {
-        return notShipped("git.diff");
+      description: "Git diff inside this workspace only",
+      shipped: true,
+      async execute(task) {
+        return runProjectGit(task.projectId, ["diff"]);
+      },
+    },
+    {
+      name: "git.log",
+      description: "Git log inside this workspace only",
+      shipped: true,
+      async execute(task) {
+        return runProjectGit(task.projectId, ["log", "-5", "--oneline"]);
       },
     },
     {

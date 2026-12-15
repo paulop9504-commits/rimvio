@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 import { RimvioLogo } from "@/components/rimvio-logo";
@@ -35,6 +36,8 @@ import { cn } from "@/lib/utils";
  * Not a blocking "pick language" gate; defaults are pre-filled.
  */
 export function RimvioLocaleWelcomeSetup() {
+  const pathname = usePathname();
+  const onWorkSurface = pathname.startsWith("/platform");
   const { setLocale } = useLocale();
   const [open, setOpen] = useState(false);
   const [language, setLanguage] = useState<AppLocale>("ko");
@@ -44,12 +47,12 @@ export function RimvioLocaleWelcomeSetup() {
 
   useEffect(() => {
     const syncOpen = () => {
-      setOpen(!hasCompletedLocaleSetup());
+      setOpen(!onWorkSurface && !hasCompletedLocaleSetup());
     };
     syncOpen();
     window.addEventListener(LOCALE_SETUP_UPDATED, syncOpen);
     return () => window.removeEventListener(LOCALE_SETUP_UPDATED, syncOpen);
-  }, []);
+  }, [onWorkSurface]);
 
   useEffect(() => {
     if (!open) {

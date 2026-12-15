@@ -1,3 +1,5 @@
+import { studioFileLanguage } from "@/lib/action-platform/studio-file-language";
+
 export type ProjectFile = { path: string; contents: string };
 
 export type AgentMode = "normal" | "rimvio_guide" | "debug" | "review";
@@ -95,6 +97,8 @@ export type TaskSummary = {
   releaseId: string | null;
   modelSelectionReason?: string | null;
   llmUsed?: boolean;
+  terminalLog?: string | null;
+  approvals?: Array<{ id: string; message: string; status: string }>;
   selectedProvider?: string | null;
   selectedModel?: string | null;
 };
@@ -135,11 +139,5 @@ export function buildFileTree(paths: string[]): TreeNode[] {
 }
 
 export function languageFromPath(path: string): string {
-  if (path.endsWith(".ts") || path.endsWith(".tsx")) return "typescript";
-  if (path.endsWith(".js") || path.endsWith(".jsx")) return "javascript";
-  if (path.endsWith(".json")) return "json";
-  if (path.endsWith(".md")) return "markdown";
-  if (path.endsWith(".css")) return "css";
-  if (path.endsWith(".html")) return "html";
-  return "plaintext";
+  return studioFileLanguage(path).language;
 }

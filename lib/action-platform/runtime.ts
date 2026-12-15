@@ -327,12 +327,23 @@ async function runOnce(
           : handlerMode === "live" || handlerMode === "fixture"
             ? handlerMode
             : manifest.metadata.dataMode;
+      const image = result.output.image;
+      const format = result.output.format;
+      if (typeof image === "string" && image.includes("<svg") && (format === "svg" || format == null)) {
+        artifact = Buffer.from(image, "utf8");
+        const subject = typeof result.output.subject === "string" ? result.output.subject : "drawing";
+        const safeSubject = subject.replace(/[^a-z0-9_-]+/gi, "") || "drawing";
+        fileName = `${safeSubject}.svg`;
+        const stored = path.join(platformRoot(), "artifacts", `${safeSegment(executionId)}.xlsx`);
+        await ensureDir(path.dirname(stored));
+        await writeFile(stored, artifact);
+      }
       return {
         output: { ...result.output, dataMode },
         logs,
         checks,
-        artifact: null,
-        fileName: null,
+        artifact,
+        fileName,
         table: null,
       };
     }

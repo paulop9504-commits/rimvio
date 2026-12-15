@@ -59,6 +59,7 @@ export async function createEmptyTask(input: {
     modelSelectionReason: null,
     browserSessionId: null,
     llmUsed: false,
+    terminalLog: null,
   };
   await ensureDir(path.join(taskDir(task.id), "events"));
   await saveTask(task);

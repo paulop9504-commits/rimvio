@@ -68,6 +68,7 @@ export function useStudioAgent(projectId: string) {
               step.detail ? ` — ${step.detail}` : ""
             }`,
         ),
+        body.task.terminalLog ?? "",
         body.task.message,
       ].filter(Boolean);
       setLog(lines.join("\n"));
@@ -77,6 +78,41 @@ export function useStudioAgent(projectId: string) {
       setPending(null);
     }
   }, [projectId, utterance, mode, modelFamily, manualModel, models]);
+
+  const runFile = useCallback(async (filePath: string) => {
+    setPending("run");
+    try {
+      const response = await fetch(`/api/platform/studio/projects/${projectId}/files/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ path: filePath }),
+      });
+      const body = (await response.json()) as {
+        command?: string | null;
+        stdout?: string;
+        stderr?: string;
+        message?: string;
+      };
+      if (!response.ok) throw new Error(body.message ?? "실행할 수 없습니다.");
+      setLog([body.command, body.stdout, body.stderr, body.message].filter(Boolean).join("\n"));
+      return body;
+    } finally {
+      setPending(null);
+    }
+  }, [projectId]);
+
+  const cancel = useCallback(async () => {
+    if (!task?.id) return;
+    const response = await fetch(`/api/platform/studio/projects/${projectId}/agent/tasks/${task.id}/control`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "cancel" }),
+    });
+    const body = (await response.json()) as { task?: TaskSummary; message?: string };
+    if (!response.ok || !body.task) throw new Error(body.message ?? "중단할 수 없습니다.");
+    setTask(body.task);
+    setLog("작업을 중단했습니다.");
+  }, [projectId, task?.id]);
 
   const runTest = useCallback(async () => {
     setPending("test");
@@ -159,7 +195,9 @@ export function useStudioAgent(projectId: string) {
     setLog,
     pending,
     runAgent,
+    runFile,
     runTest,
+    cancel,
     publish,
   };
 }

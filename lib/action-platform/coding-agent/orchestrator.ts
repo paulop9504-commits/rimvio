@@ -22,6 +22,7 @@ import type { AgentMode, AgentTask } from "@/lib/action-platform/coding-agent/ty
 import type { FileChange, Phase } from "@/lib/action-platform/types";
 import type { LLMProviderId, ModelSelectionMode } from "@/lib/action-platform/llm/types";
 import { listProviderKeyStatuses } from "@/lib/action-platform/llm/secrets";
+import { killTaskProcesses, saveFoundationRecord } from "@/lib/action-platform/coding-agent/foundation";
 import { applyModelSelection, runLlmToolLoop } from "@/lib/action-platform/coding-agent/llm-loop";
 
 function markStep(task: AgentTask, id: string, status: "running" | "done" | "failed" | "skipped", detail?: string): void {
@@ -294,12 +295,26 @@ async function runGuideLoop(task: AgentTask): Promise<void> {
 }
 
 async function runNormalLoop(task: AgentTask): Promise<void> {
-  // Normal mode still uses tools but does not force Action Standard release.
+  // Normal mode reads the real project. It does not publish an Action.
   task.stage = "observe";
   await emit(task, "stage", "OBSERVE");
+  const listed = await executeTool(task, "project.list_files", {});
+  await executeTool(task, "project.get_file_tree", {});
+  await executeTool(task, "project.get_project_info", {});
+  const edit = task.userRequest.match(/`([^`]+)`에서 `([^`]+)`를 `([^`]+)`로/);
+  if (edit) {
+    task.stage = "act";
+    await executeTool(task, "project.apply_patch", { path: edit[1], find: edit[2], replace: edit[3] });
+  }
+  const run = task.userRequest.match(/실행 `([^`]+)`/);
+  if (run) {
+    task.stage = "execute";
+    await executeTool(task, "terminal.run", { command: run[1] });
+  }
   await executeTool(task, "project.inspect", {});
   const ctx = await buildAgentContext(task);
   task.observations.push(ctx.summary);
+  task.observations.push(`files=${Array.isArray(listed.output.paths) ? listed.output.paths.length : 0}`);
 
   task.stage = "plan";
   task.requirements = inferRequirements(task.userRequest, "normal");
@@ -312,9 +327,10 @@ async function runNormalLoop(task: AgentTask): Promise<void> {
     contents: `# Studio note\n\nRequest:\n${task.userRequest}\n\nThis normal-mode run does not publish an Action.\nUse Rimvio Guide Mode to build a Hub Action.\n`,
   });
 
+  await saveFoundationRecord(task);
   task.stage = "complete";
   task.status = "completed";
-  task.message = "Normal mode: NOTES.md만 남겼습니다. Action 제작은 Rimvio Guide Mode를 사용하세요.";
+  task.message = "프로젝트를 읽고 작업 기록을 남겼습니다. Action 제작은 Rimvio Guide Mode를 사용하세요.";
   await emit(task, "task_completed", task.message);
   await saveTask(task);
 }
@@ -327,8 +343,13 @@ export async function startCodingAgentTask(input: {
   modelMode?: ModelSelectionMode;
   provider?: LLMProviderId | null;
   model?: string | null;
+  /** Studio supplier only. The product agent must not start this task. */
+  audience?: "studio" | "product";
   forceDeterministic?: boolean;
 }): Promise<AgentTask> {
+  if (input.audience === "product") {
+    throw new Error("메인 에이전트는 Studio 코딩을 실행하지 않습니다.");
+  }
   const task = await createEmptyTask(input);
   task.status = "running";
   task.executionPlan = buildInitialPlan(task.mode);
@@ -458,6 +479,7 @@ export async function resumeTask(taskId: string): Promise<AgentTask | null> {
 export async function cancelTask(taskId: string): Promise<AgentTask | null> {
   const task = await loadTask(taskId);
   if (!task) return null;
+  killTaskProcesses(taskId);
   task.status = "cancelled";
   task.cancelledAt = new Date().toISOString();
   task.message = "cancelled by user";

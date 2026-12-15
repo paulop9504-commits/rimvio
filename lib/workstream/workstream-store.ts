@@ -1,5 +1,3 @@
-"use client";
-
 import type { WorkstreamState } from "@/lib/workstream/types";
 import { WORKSTREAM_UNTITLED } from "@/lib/workstream/types";
 

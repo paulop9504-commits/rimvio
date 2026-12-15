@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Rimvio Hub · Studio</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111; color: #ececec; font-family: "Segoe UI", "Malgun Gothic", sans-serif; }
+  .switch { position: fixed; top: 10px; right: 12px; z-index: 2; display: flex; gap: 6px; }
+  .switch a { color: #e4e4e7; background: #2a2a2a; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 6px 10px; font-size: 12px; text-decoration: none; }
+  .screen { min-height: 100vh; display: none; background: #1c1c1c; }
+  .screen:target, #hub:target ~ #studio { display: none; }
+  #hub:target, #studio:target { display: flex; }
+  body:not(:has(:target)) #hub { display: flex; }
+  aside { width: 248px; background: #141414; padding: 8px; flex: none; }
+  .screen.sidebar-off aside { display: none; }
+  .tools { display: flex; align-items: center; gap: 2px; height: 32px; }
+  .tool { width: 28px; height: 28px; border: 0; background: transparent; color: #c8c8c8; border-radius: 6px; display: grid; place-items: center; cursor: pointer; }
+  .tool:hover { background: rgba(255,255,255,.06); }
+  .show-side { display: none; }
+  .screen.sidebar-off .show-side { display: grid; }
+  .side-search { width: calc(100% - 8px); margin: 4px; border: 0; border-radius: 6px; background: #2a2a2a; color: #eee; padding: 6px 8px; font-size: 13px; outline: none; }
+  [data-label][hidden] { display: none; }
+  .nav, .row { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 6px; color: #d4d4d8; font-size: 13px; }
+  .nav.on, .file.on { background: #2a2a2a; color: white; }
+  .sec { color: #71717a; font-size: 11px; padding: 16px 16px 4px; }
+  .dot { width: 14px; height: 14px; border-radius: 4px; background: #8b5cf6; display: inline-block; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  header { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 13px; color: #d4d4d8; }
+  .tab { background: #2a2a2a; border-radius: 6px; padding: 4px 8px; color: #f4f4f5; }
+  .hubmain { padding: 8px 28px 28px; }
+  .search { height: 36px; width: 280px; border-radius: 999px; background: #2a2a2a; color: #a1a1aa; display: flex; align-items: center; padding: 0 14px; font-size: 13px; }
+  .list { margin-top: 18px; max-width: 760px; }
+  .action { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 4px; }
+  .action strong { display: block; font-size: 14px; font-weight: 600; }
+  .action span { display: block; margin-top: 4px; color: #a1a1aa; font-size: 13px; }
+  .badge { font-size: 12px; color: #d4d4d8; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 4px 8px; }
+  .body { flex: 1; display: flex; min-height: 0; }
+  .files { width: 260px; background: #181818; border-right: 1px solid rgba(255,255,255,.06); padding-top: 4px; }
+  .explorer-head { height: 28px; display: flex; align-items: center; padding: 0 12px 0 20px; color: #9a9a9a; font-size: 11px; }
+  .node { display: flex; align-items: center; gap: 6px; height: 22px; padding-right: 8px; color: #cccccc; font-size: 13px; white-space: nowrap; }
+  .node.on { background: #37373d; color: #fff; }
+  .d0 { padding-left: 4px; }
+  .d1 { padding-left: 18px; }
+  .d2 { padding-left: 32px; }
+  .d3 { padding-left: 46px; }
+  .d4 { padding-left: 60px; }
+  .chev { width: 16px; text-align: center; color: #c5c5c5; font-size: 9px; flex: none; }
+  .folder { width: 14px; height: 10px; border: 1.5px solid #c9a15b; border-radius: 1px 2px 2px 2px; position: relative; flex: none; }
+  .folder:before { content: ""; position: absolute; left: -1px; top: -4px; width: 6px; height: 3px; border: 1.5px solid #c9a15b; border-bottom: 0; border-radius: 1px 1px 0 0; }
+  .ts, .yaml { width: 16px; text-align: center; font-size: 9px; font-weight: 700; flex: none; }
+  .ts { color: #4fc1ff; }
+  .yaml { color: #cbcb41; }
+  .code { flex: 1; padding: 18px 22px; font-family: Consolas, "Malgun Gothic", monospace; font-size: 13px; line-height: 1.7; color: #d4d4d8; }
+  .hit { background: rgba(34,197,94,.16); display: block; margin: 0 -8px; padding: 0 8px; border-radius: 4px; }
+  .agent { width: 340px; border-left: 1px solid rgba(255,255,255,.06); display: flex; flex-direction: column; padding: 16px; }
+  .agent p { margin: 0 0 10px; font-size: 13px; line-height: 1.6; }
+  .muted { color: #a1a1aa; }
+  .chip { display: inline-block; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+  .composer { margin-top: auto; background: #2a2a2a; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; min-height: 84px; padding: 12px; display: flex; align-items: flex-end; justify-content: space-between; }
+  .send { width: 28px; height: 28px; border-radius: 999px; background: rgba(255,255,255,.1); color: #71717a; display: grid; place-items: center; }
+  .status { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 13px; }
+  .go { background: white; color: #18181b; border-radius: 999px; padding: 6px 12px; font-size: 12px; border: 0; }
+  .thread { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: #a1a1aa; font-size: 13px; padding: 6px 8px 6px 28px; border-radius: 6px; }
+  .thread.on { background: #2a2a2a; color: #fff; }
+  .chat { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .log { flex: 1; width: min(760px, 100%); margin: 0 auto; padding: 8px 24px 16px; }
+  .log p { margin: 0 0 12px; font-size: 14px; line-height: 1.6; }
+  .filebtn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,.12); background: #242424; color: #e4e4e7; border-radius: 8px; padding: 8px 10px; font-size: 13px; cursor: pointer; }
+  .dock { width: min(760px, 100%); margin: 0 auto 16px; padding: 0 24px; }
+  .dock .chips { display: flex; gap: 8px; margin-bottom: 8px; }
+  .spread { width: 100%; justify-content: space-between; }
+  .time { color: #71717a; font-size: 12px; }
+  .repo { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; color: #c4c4c4; font-size: 13px; }
+  .branch, .mid, .leaf { display: flex; align-items: center; gap: 6px; height: 26px; color: #ccc; font-size: 13px; }
+  .branch { padding-left: 8px; }
+  .mid { padding-left: 26px; color: #bdbdbd; }
+  .leaf { justify-content: space-between; padding: 0 8px 0 40px; color: #c4c4c4; }
+  .leaf.on { background: #2a2a2a; color: #fff; }
+  .bullet { width: 6px; height: 6px; border-radius: 99px; background: #6b6b6b; display: inline-block; margin-right: 6px; }
+  .bullet.hot { background: #e8a317; }
+  .log { width: min(820px, calc(100% - 48px)); padding-top: 18px; }
+  .mine { display: flex; justify-content: flex-end; margin: 18px 0; }
+  .mine span { max-width: 70%; background: #2f2f2f; border-radius: 14px; padding: 8px 12px; }
+  .meta { color: #8a8a8a; font-size: 13px; }
+  .diffcard { width: 100%; text-align: left; border: 1px solid rgba(255,255,255,.1); background: #1a1a1a; color: inherit; border-radius: 12px; padding: 0; cursor: pointer; margin: 8px 0 14px; }
+  .diffhead, .diffrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; font-size: 13px; }
+  .diffrow { border-top: 1px solid rgba(255,255,255,.06); color: #d4d4d8; }
+  .review { color: #3fb950; }
+  .add { color: #3fb950; font-weight: 600; }
+  .del { color: #f85149; font-weight: 600; }
+  .plus, .model { color: #a1a1aa; font-size: 13px; }
+  .filepane { width: 420px; border-left: 1px solid rgba(255,255,255,.06); background: #181818; display: none; flex-direction: column; }
+  .filepane.open { display: flex; }
+  .filehead { height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; color: #d4d4d8; font-size: 13px; }
+  .filehead button { border: 0; background: transparent; color: #a1a1aa; cursor: pointer; }
+  .ptabs { display: flex; gap: 4px; min-width: 0; }
+  .ptab { border: 0; background: transparent; color: #a1a1aa; border-radius: 6px; padding: 4px 8px; font-size: 13px; cursor: pointer; }
+  .ptab.on { background: #2a2a2a; color: #fff; }
+  .ws { width: 100%; text-align: left; border: 0; background: transparent; color: #c4c4c4; font-size: 13px; height: 32px; border-radius: 6px; padding: 0 8px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
+  .ws.on { background: #2a2a2a; color: #fff; }
+  .page { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  .page.on { display: flex; }
+  .bring { cursor: pointer; }
+  .brought { display: none; }
+  .brought.on { display: block; }
+</style>
+<body>
+<nav class="switch">
+  <a href="#hub">Hub</a>
+  <a href="#studio">Studio</a>
+</nav>
+<section class="screen" id="hub">
+  <aside>
+    <div class="tools">
+      <button class="tool" type="button" data-hide aria-label="사이드바 숨기기"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M6 2.5v11"/></svg></button>
+      <button class="tool" type="button" data-search aria-label="검색"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/></svg></button>
+    </div>
+    <input class="side-search" hidden placeholder="검색" aria-label="검색" />
+    <div class="nav">Agent</div>
+    <div class="nav on">Hub</div>
+    <div class="nav">Studio</div>
+    <div class="nav">Data</div>
+    <div class="nav">Desktop</div>
+    <div class="sec">등록된 Action</div>
+    <div class="row"><span class="dot"></span>Rimvio</div>
+  </aside>
+  <main>
+    <header><button class="tool show-side" type="button" data-hide aria-label="사이드바 보이기"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M6 2.5v11"/></svg></button><span>Rimvio</span><span class="tab">Hub</span></header>
+    <div class="hubmain">
+      <div class="search">Action 찾기</div>
+      <div class="list">
+        <div class="action" data-label="데스크톱 그림판 드로잉"><div><strong>데스크톱 그림판 드로잉</strong><span>그림판에 지정한 대상을 그립니다.</span></div><div class="badge">검증됨</div></div>
+        <div class="action" data-label="상품 검색"><div><strong>상품 검색</strong><span>조건에 맞는 상품 목록을 돌려줍니다.</span></div><div class="badge">검증됨</div></div>
+        <div class="action" data-label="주가 보고서"><div><strong>주가 보고서</strong><span>샘플 데이터로 시트를 만듭니다.</span></div><div class="badge">샘플</div></div>
+      </div>
+    </div>
+  </main>
+</section>
+<section class="screen" id="studio">
+  <aside>
+    <div class="tools">
+      <button class="tool" type="button" data-hide aria-label="사이드바 숨기기"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M6 2.5v11"/></svg></button>
+      <button class="tool" type="button" data-search aria-label="검색"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2L13.5 13.5"/></svg></button>
+    </div>
+    <input class="side-search" hidden placeholder="검색" aria-label="검색" />
+    <div class="nav">새 작업</div>
+    <button class="ws on" type="button" data-page="sales" data-label="매출 분석"><span><span class="bullet hot"></span>매출 분석</span><span class="time">방금</span></button>
+    <button class="ws" type="button" data-page="market" data-label="외식업 시장 조사"><span><span class="bullet"></span>외식업 시장 조사</span><span class="time">2분</span></button>
+    <button class="ws" type="button" data-page="forecast" data-label="매출 예측"><span><span class="bullet"></span>매출 예측</span><span class="time">1분</span></button>
+  </aside>
+  <main>
+    <header>
+      <button class="tool show-side" type="button" data-hide aria-label="사이드바 보이기"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M6 2.5v11"/></svg></button>
+      <div class="ptabs">
+        <button class="ptab on" type="button" data-page="sales">매출 분석</button>
+        <button class="ptab" type="button" data-page="market">외식업 시장 조사</button>
+        <button class="ptab" type="button" data-page="forecast">매출 예측</button>
+      </div>
+    </header>
+    <div class="body">
+      <section class="page on" id="page-sales">
+        <div class="chat">
+          <div class="log">
+            <div class="mine"><span>이 파일의 월별 매출을 분석하고 그래프로 만들어 줘.</span></div>
+            <p class="meta">18초 작업</p>
+            <p>sales_data.xlsx의 월별 매출 그래프를 만들었습니다.</p>
+            <p class="meta">python analysis.py</p>
+            <button class="diffcard" id="open-file" type="button">
+              <span class="diffhead"><span>실행 · sales_data.xlsx</span><span class="review">보기</span></span>
+              <span class="diffrow"><span>월별 매출 그래프</span><span class="add">결과</span></span>
+            </button>
+            <div class="mine"><span>이 파일에서 3월 데이터만 추출해 줘.</span></div>
+            <p>같은 페이지에서 3월 행만 남겼습니다.</p>
+            <p class="brought" id="brought">외식업 시장 조사에서 시장 성장률 4.2%를 가져왔습니다.</p>
+          </div>
+          <div class="dock">
+            <div class="chips"><span class="chip">Hub에 올리기</span></div>
+            <div class="composer"><span class="plus">+</span><span class="muted">이어서 입력</span><span class="model">에이전트</span><div class="send">↑</div></div>
+          </div>
+        </div>
+        <section class="filepane" id="filepane">
+          <div class="filehead"><span>sales_data.xlsx</span><button id="close-file" type="button">닫기</button></div>
+          <div class="code">월 · 매출<br />1월 · 120<br />2월 · 132<br /><span class="hit">3월 · 141</span></div>
+        </section>
+      </section>
+      <section class="page" id="page-market">
+        <div class="chat">
+          <div class="log">
+            <div class="mine"><span>2026년 국내 외식업 시장 규모가 얼마야?</span></div>
+            <p class="meta">매출 분석과 다른 사실 조사라 이 페이지를 열었습니다.</p>
+            <p>2026년 국내 외식업 시장 규모와 성장률 4.2%를 정리했습니다.</p>
+          </div>
+          <div class="dock">
+            <div class="chips"><button class="chip bring" type="button" data-bring="sales">매출 분석에 가져오기</button></div>
+            <div class="composer"><span class="plus">+</span><span class="muted">이어서 입력</span><span class="model">에이전트</span><div class="send">↑</div></div>
+          </div>
+        </div>
+      </section>
+      <section class="page" id="page-forecast">
+        <div class="chat">
+          <div class="log">
+            <div class="mine"><span>매출을 예측하는 다른 방법도 만들어 줘.</span></div>
+            <p class="meta">새 방법이라 이 페이지를 열었습니다. 매출 분석은 그대로 열려 있습니다.</p>
+            <p>최근 6개월 추세와 시장 성장률을 함께 쓰는 예측 방법을 적었습니다.</p>
+          </div>
+          <div class="dock">
+            <div class="chips"><button class="chip bring" type="button" data-bring="sales">매출 분석의 Excel에 적용</button></div>
+            <div class="composer"><span class="plus">+</span><span class="muted">이어서 입력</span><span class="model">에이전트</span><div class="send">↑</div></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</section>
+<script>
+  function showPage(id) {
+    document.querySelectorAll("#studio [data-page]").forEach(function (item) {
+      item.classList.toggle("on", item.dataset.page === id);
+    });
+    document.querySelectorAll("#studio .page").forEach(function (page) {
+      page.classList.toggle("on", page.id === "page-" + id);
+    });
+  }
+  document.querySelectorAll("#studio [data-page]").forEach(function (item) {
+    item.onclick = function () { showPage(item.dataset.page); };
+  });
+  document.querySelectorAll(".bring").forEach(function (button) {
+    button.onclick = function (event) {
+      event.stopPropagation();
+      document.getElementById("brought").classList.add("on");
+      showPage(button.dataset.bring);
+    };
+  });
+  document.getElementById("open-file").onclick = function () {
+    document.getElementById("filepane").classList.add("open");
+  };
+  document.getElementById("close-file").onclick = function () {
+    document.getElementById("filepane").classList.remove("open");
+  };
+  document.querySelectorAll("[data-hide]").forEach(function (button) {
+    button.onclick = function () {
+      button.closest(".screen").classList.toggle("sidebar-off");
+    };
+  });
+  document.querySelectorAll("[data-search]").forEach(function (button) {
+    button.onclick = function () {
+      var input = button.parentElement.nextElementSibling;
+      input.hidden = !input.hidden;
+      if (!input.hidden) input.focus();
+    };
+  });
+  document.querySelectorAll(".side-search").forEach(function (input) {
+    input.oninput = function () {
+      var query = input.value.trim().toLowerCase();
+      input.closest(".screen").querySelectorAll("[data-label]").forEach(function (item) {
+        item.hidden = query.length > 0 && !item.dataset.label.toLowerCase().includes(query);
+      });
+    };
+  });
+</script>
+</body>
+</html>
