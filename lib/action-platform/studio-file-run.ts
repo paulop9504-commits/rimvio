@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { runCodeSandbox } from "@/lib/action-platform/code-sandbox";
 import { studioFileLanguage, type StudioRunner } from "@/lib/action-platform/studio-file-language";
+import { resolveHostPython } from "@/lib/action-platform/coding-agent/foundation";
 import { inspectProject } from "@/lib/action-platform/studio";
 import { platformRoot, safeRelativeFile, safeSegment } from "@/lib/action-platform/store";
 
@@ -115,8 +116,9 @@ function spawnCollect(command: string, args: string[], cwd: string): Promise<Stu
 }
 
 async function runPython(absolute: string, cwd: string, fileName: string): Promise<Pick<StudioFileRun, "command" | "status" | "exitCode" | "stdout" | "stderr" | "message">> {
+  const python = resolveHostPython();
   const attempts = [
-    { command: "python", args: [absolute], shown: `python ${fileName}` },
+    ...(python ? [{ command: python, args: [absolute], shown: `python ${fileName}` }] : []),
     { command: "py", args: ["-3", absolute], shown: `py -3 ${fileName}` },
   ];
   let last: Awaited<ReturnType<typeof spawnCollect>> | null = null;

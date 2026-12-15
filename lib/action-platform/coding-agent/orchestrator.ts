@@ -22,6 +22,8 @@ import type { AgentMode, AgentTask } from "@/lib/action-platform/coding-agent/ty
 import type { FileChange, Phase } from "@/lib/action-platform/types";
 import type { LLMProviderId, ModelSelectionMode } from "@/lib/action-platform/llm/types";
 import { listProviderKeyStatuses } from "@/lib/action-platform/llm/secrets";
+import { draftActionFromFoundation } from "@/lib/action-platform/coding-agent/action-draft";
+import { arithmeticRepair, planAutonomousCoding } from "@/lib/action-platform/coding-agent/autonomous";
 import { killTaskProcesses, saveFoundationRecord } from "@/lib/action-platform/coding-agent/foundation";
 import { applyModelSelection, runLlmToolLoop } from "@/lib/action-platform/coding-agent/llm-loop";
 
@@ -294,6 +296,100 @@ async function runGuideLoop(task: AgentTask): Promise<void> {
   await saveTask(task);
 }
 
+async function runCommandAndRepair(task: AgentTask, command: string): Promise<{ ok: boolean; message: string }> {
+  task.stage = "execute";
+  const first = await executeTool(task, "terminal.run", { command });
+  if (first.ok) return { ok: true, message: first.message };
+  if (first.output.decision === "block" || first.output.decision === "approve") return { ok: false, message: first.message };
+  const files = await listProjectFiles(task.projectId);
+  const output = `${String(first.output.stdout ?? "")}\n${String(first.output.stderr ?? "")}`;
+  const repair = arithmeticRepair(files, output);
+  if (!repair) return { ok: false, message: first.message || "실행에 실패했고, 로그에서 고칠 위치를 찾지 못했습니다." };
+  task.stage = "repair";
+  const patched = await executeTool(task, "project.apply_patch", repair);
+  if (!patched.ok) return { ok: false, message: patched.message };
+  const second = await executeTool(task, "terminal.run", { command });
+  task.repairAttempts.push({
+    at: new Date().toISOString(),
+    fingerprint: "arithmetic",
+    strategy: `${repair.find} → ${repair.replace}`,
+    result: second.ok ? "fixed" : "same",
+    detail: repair.path,
+  });
+  await emit(task, "repair_attempt", second.ok ? `${repair.path}를 고치고 다시 통과했습니다.` : "다시 실행해도 실패했습니다.", repair);
+  return { ok: second.ok, message: second.ok ? `${repair.path}를 고치고 다시 통과했습니다.` : second.message };
+}
+
+async function runAutonomousPlan(task: AgentTask, files: string[]): Promise<void> {
+  const projectFiles = await listProjectFiles(task.projectId);
+  const plan = planAutonomousCoding(task.userRequest, projectFiles);
+  if (!plan) return;
+  task.stage = "plan";
+  markStep(task, "observe", "done", `파일 ${files.length}개`);
+  markStep(task, "plan", "done", plan.map((step) => step.kind).join(" → "));
+  const wrote: string[] = [];
+  let runMessage = "";
+  let ranOk = false;
+  for (const step of plan) {
+    if (await shouldStop(task)) return;
+    if (step.kind === "fail") {
+      task.status = "failed";
+      task.message = step.message;
+      await emit(task, "task_failed", task.message);
+      await saveTask(task);
+      return;
+    }
+    if (step.kind === "write") {
+      task.stage = "act";
+      const written = await executeTool(task, "project.write_file", { path: step.path, contents: step.contents });
+      if (!written.ok) {
+        task.status = "failed";
+        task.message = written.message;
+        await emit(task, "task_failed", task.message);
+        await saveTask(task);
+        return;
+      }
+      wrote.push(step.path);
+      markStep(task, "scaffold", "done", wrote.join(", "));
+    }
+    if (step.kind === "patch") {
+      task.stage = "act";
+      const patched = await executeTool(task, "project.apply_patch", { path: step.path, find: step.find, replace: step.replace });
+      if (!patched.ok) {
+        task.status = "failed";
+        task.message = patched.message;
+        await emit(task, "task_failed", task.message);
+        await saveTask(task);
+        return;
+      }
+      wrote.push(step.path);
+    }
+    if (step.kind === "run") {
+      const ran = await runCommandAndRepair(task, step.command);
+      runMessage = ran.message;
+      if (ran.ok) ranOk = true;
+      markStep(task, "test", ran.ok ? "done" : "failed", step.command);
+      if (!ran.ok) {
+        if (task.status !== "waiting_approval") task.status = "failed";
+        task.message = ran.message;
+        await saveFoundationRecord(task);
+        await emit(task, task.status === "waiting_approval" ? "approval_required" : "task_failed", task.message);
+        await saveTask(task);
+        return;
+      }
+    }
+  }
+  await saveFoundationRecord(task);
+  task.stage = "complete";
+  task.status = "completed";
+  markStep(task, "complete", "done");
+  const filesLine = wrote.length ? `${[...new Set(wrote)].join(", ")}를 반영했습니다.` : "파일을 확인했습니다.";
+  const drafted = ranOk ? await draftActionFromFoundation(task.projectId) : null;
+  task.message = [filesLine, runMessage, drafted?.ok ? drafted.message : ""].filter(Boolean).join(" ");
+  await emit(task, "task_completed", task.message);
+  await saveTask(task);
+}
+
 async function runNormalLoop(task: AgentTask): Promise<void> {
   // Normal mode reads the real project. It does not publish an Action.
   task.stage = "observe";
@@ -301,20 +397,16 @@ async function runNormalLoop(task: AgentTask): Promise<void> {
   const listed = await executeTool(task, "project.list_files", {});
   await executeTool(task, "project.get_file_tree", {});
   await executeTool(task, "project.get_project_info", {});
-  const edit = task.userRequest.match(/`([^`]+)`에서 `([^`]+)`를 `([^`]+)`로/);
-  if (edit) {
-    task.stage = "act";
-    await executeTool(task, "project.apply_patch", { path: edit[1], find: edit[2], replace: edit[3] });
-  }
-  const run = task.userRequest.match(/실행 `([^`]+)`/);
-  if (run) {
-    task.stage = "execute";
-    await executeTool(task, "terminal.run", { command: run[1] });
+  const paths = Array.isArray(listed.output.paths) ? (listed.output.paths as string[]) : [];
+  task.observations.push(`files=${paths.length}`);
+  const projectFiles = await listProjectFiles(task.projectId);
+  if (planAutonomousCoding(task.userRequest, projectFiles)) {
+    await runAutonomousPlan(task, paths);
+    return;
   }
   await executeTool(task, "project.inspect", {});
   const ctx = await buildAgentContext(task);
   task.observations.push(ctx.summary);
-  task.observations.push(`files=${Array.isArray(listed.output.paths) ? listed.output.paths.length : 0}`);
 
   task.stage = "plan";
   task.requirements = inferRequirements(task.userRequest, "normal");
@@ -324,13 +416,13 @@ async function runNormalLoop(task: AgentTask): Promise<void> {
   task.stage = "act";
   await executeTool(task, "file.create", {
     path: "NOTES.md",
-    contents: `# Studio note\n\nRequest:\n${task.userRequest}\n\nThis normal-mode run does not publish an Action.\nUse Rimvio Guide Mode to build a Hub Action.\n`,
+    contents: `# Studio note\n\nRequest:\n${task.userRequest}\n\nFiles:\n${paths.map((file) => `- ${file}`).join("\n") || "- (empty)"}\n\nThis normal-mode run does not publish an Action.\nUse Rimvio Guide Mode to build a Hub Action.\n`,
   });
 
   await saveFoundationRecord(task);
   task.stage = "complete";
   task.status = "completed";
-  task.message = "프로젝트를 읽고 작업 기록을 남겼습니다. Action 제작은 Rimvio Guide Mode를 사용하세요.";
+  task.message = `파일 ${paths.length}개를 확인하고 작업 기록을 남겼습니다. Action 제작은 Rimvio Guide Mode를 사용하세요.`;
   await emit(task, "task_completed", task.message);
   await saveTask(task);
 }

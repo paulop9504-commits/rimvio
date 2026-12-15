@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { platformRoot, safeSegment } from "@/lib/action-platform/store";
 import type { TableData } from "@/lib/action-platform/types";
 
 const SEMICONDUCTOR: TableData = {
@@ -36,6 +39,16 @@ export function loadFixture(fixtureId: string, input: Record<string, unknown>): 
       ? SEMICONDUCTOR.rows.filter((row) => row.join(" ").toLowerCase().includes(query) || query.includes("반도체"))
       : SEMICONDUCTOR.rows;
     return { ...SEMICONDUCTOR, rows: rows.length > 0 ? rows : SEMICONDUCTOR.rows };
+  }
+  if (fixtureId.startsWith("studio-result-")) {
+    try {
+      const file = path.join(platformRoot(), "fixtures", `${safeSegment(fixtureId)}.json`);
+      const parsed = JSON.parse(readFileSync(file, "utf8")) as TableData;
+      if (!Array.isArray(parsed.columns) || !Array.isArray(parsed.rows)) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
   }
   if (fixtureId === "commerce-prices") {
     const query = queryOf(input);

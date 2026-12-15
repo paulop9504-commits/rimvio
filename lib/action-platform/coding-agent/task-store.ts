@@ -66,10 +66,25 @@ export async function createEmptyTask(input: {
   return task;
 }
 
-export async function saveTask(task: AgentTask): Promise<void> {
+const saveTail = new Map<string, Promise<void>>();
+
+async function persistTask(task: AgentTask): Promise<void> {
+  const stored = await loadTask(task.id);
+  if (stored?.status === "cancelled" && task.status !== "cancelled") {
+    task.status = "cancelled";
+    task.cancelledAt = stored.cancelledAt;
+    task.message = stored.message || task.message;
+  }
   task.updatedAt = new Date().toISOString();
   await ensureDir(taskDir(task.id));
   await writeJson(path.join(taskDir(task.id), "task.json"), task);
+}
+
+export async function saveTask(task: AgentTask): Promise<void> {
+  const previous = saveTail.get(task.id) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(() => persistTask(task));
+  saveTail.set(task.id, run.then(() => undefined, () => undefined));
+  await run;
 }
 
 export async function loadTask(taskId: string): Promise<AgentTask | null> {

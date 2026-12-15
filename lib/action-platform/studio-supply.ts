@@ -217,3 +217,81 @@ export function routeStudioWorkspace(
 export function linkStudioResult(fromId: string, toId: string, result: string): StudioRoute {
   return { decision: "link", fromId, toId, result };
 }
+
+export function createStudioWorkspace(id: string, title: string, kind: StudioSupplyKind): StudioWorkspace {
+  return { id, title, kind, files: [], conversation: [], runs: [], artifacts: [], history: [] };
+}
+
+function pageResult(page: StudioWorkspace): string {
+  return page.artifacts.at(-1) || page.conversation.at(-1) || page.title;
+}
+
+/**
+ * Apply one utterance to the open pages.
+ * A new fact or method page is added beside the current page.
+ * A proposal changes nothing until the person confirms.
+ * A link copies one result line and leaves the source page open.
+ */
+export function applyStudioPageRoute(
+  pages: StudioWorkspace[],
+  activeId: string,
+  utterance: string,
+  createId: () => string,
+): {
+  pages: StudioWorkspace[];
+  activeId: string;
+  proposal: { kind: StudioSupplyKind; title: string; reason: string; utterance: string } | null;
+  receiveOn: string | null;
+} {
+  const current = pages.find((page) => page.id === activeId) ?? pages[0];
+  if (!current) {
+    const created = createStudioWorkspace(createId(), workspaceTitle(utterance) || "새 작업", "action");
+    created.conversation = [utterance];
+    return { pages: [created], activeId: created.id, proposal: null, receiveOn: created.id };
+  }
+  const route = routeStudioWorkspace(
+    utterance,
+    current,
+    pages.filter((page) => page.id !== current.id),
+  );
+  if (route.decision === "propose") {
+    return {
+      pages,
+      activeId,
+      proposal: { kind: route.kind, title: route.title, reason: route.reason, utterance },
+      receiveOn: null,
+    };
+  }
+  if (route.decision === "link") {
+    const source = pages.find((page) => page.id === route.fromId);
+    const target = pages.find((page) => page.id === route.toId);
+    const result = source ? pageResult(source) : route.result;
+    const line = source && target ? `${source.title}에서 가져왔습니다: ${result}` : route.result;
+    return {
+      pages: pages.map((page) =>
+        page.id === route.toId
+          ? { ...page, conversation: [...page.conversation, line], history: [...page.history, `link:${route.fromId}`] }
+          : page,
+      ),
+      activeId: route.toId,
+      proposal: null,
+      receiveOn: null,
+    };
+  }
+  if (route.decision === "open") {
+    const created = createStudioWorkspace(createId(), route.title || "새 작업", route.kind);
+    created.conversation = [utterance];
+    created.history = [`open:${current.id}`];
+    return { pages: [...pages, created], activeId: created.id, proposal: null, receiveOn: created.id };
+  }
+  return {
+    pages: pages.map((page) =>
+      page.id === route.workspaceId
+        ? { ...page, conversation: [...page.conversation, utterance], history: [...page.history, "stay"] }
+        : page,
+    ),
+    activeId: route.workspaceId,
+    proposal: null,
+    receiveOn: route.workspaceId,
+  };
+}

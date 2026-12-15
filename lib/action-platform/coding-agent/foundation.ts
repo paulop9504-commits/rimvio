@@ -3,6 +3,7 @@
  * Commands run in the project files directory. They do not inherit secret env vars.
  */
 import { spawn, type ChildProcess } from "node:child_process";
+import { accessSync, constants } from "node:fs";
 import path from "node:path";
 import { deleteProjectFile, listProjectFiles, writeProjectFile } from "@/lib/action-platform/studio";
 import { platformRoot, safeRelativeFile, safeSegment, writeJson } from "@/lib/action-platform/store";
@@ -28,7 +29,7 @@ const TIMEOUT_MS = 20_000;
 const MAX_OUTPUT = 32_000;
 
 const BLOCK =
-  /\brm\s+-rf\b|\bdel\s+\/s\b|\bformat\b|\bshutdown\b|\bgit\s+push\b|\bgit\s+reset\s+--hard\b|\bos\.system\b|\bsubprocess\b|\.env\b|\bsecret\b|\bcredential\b|powershell\s+-enc|\bdiskpart\b|\breg\s+delete\b/i;
+  /\brm\s+-rf\b|\bdel\s+\/s\b|\bformat\b|\bshutdown\b|\bgit\s+push\b|\bgit\s+reset\s+--hard\b|\bos\.system\b|\bsubprocess\b|\bchild_process\b|\.env\b|\bsecret\b|\bcredential\b|powershell\s+-enc|\bdiskpart\b|\breg\s+delete\b/i;
 
 function filesDir(projectId: string): string {
   return path.join(platformRoot(), "projects", safeSegment(projectId), "files");
@@ -51,7 +52,7 @@ export function assessCommand(command: string): { decision: CommandDecision; rea
   if (!text) return { decision: "block", reason: "빈 명령입니다." };
   if (BLOCK.test(text)) return { decision: "block", reason: "위험한 명령은 실행하지 않습니다." };
   const bare = outsideQuotes(text);
-  if (/[|&;<>`$]/.test(bare) || /(^|\s)\.\.(\\|\/|$)/.test(bare) || /[A-Za-z]:\\/.test(bare)) {
+  if (/[|&;<>`$]/.test(bare) || /\.\.[\\/]/.test(text) || /(^|\s)\.\.(\s|$)/.test(text) || /[A-Za-z]:[\\/]/.test(text)) {
     return { decision: "block", reason: "작업 공간 밖으로 나가는 명령은 실행하지 않습니다." };
   }
   if (/^(python|py|node|npm|npx)(\s|$)/i.test(text) || /^git\s+(status|diff|log)(\s|$)/i.test(text)) {
@@ -67,6 +68,55 @@ function scrubEnv(): NodeJS.ProcessEnv {
     if (process.env[key]) env[key] = process.env[key];
   }
   return env;
+}
+
+/** The WindowsApps python.exe alias installs an interpreter into the working directory. */
+export function resolveHostPython(): string | null {
+  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter((dir) => dir && !/WindowsApps/i.test(dir));
+  const names = process.platform === "win32" ? ["python.exe", "python3.exe"] : ["python3", "python"];
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      try {
+        accessSync(candidate, constants.F_OK);
+        return candidate;
+      } catch {
+        /* try the next directory */
+      }
+    }
+  }
+  return null;
+}
+
+function resolveNpm(): { node: string; cli: string } | null {
+  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter((dir) => dir && !/WindowsApps/i.test(dir));
+  for (const dir of dirs) {
+    const cli = path.join(dir, "node_modules", "npm", "bin", "npm-cli.js");
+    const node = path.join(dir, process.platform === "win32" ? "node.exe" : "node");
+    try {
+      accessSync(cli, constants.F_OK);
+      accessSync(node, constants.F_OK);
+      return { node, cli };
+    } catch {
+      /* try the next directory */
+    }
+  }
+  return null;
+}
+
+function commandSpawn(bin: string, rest: string[]): { bin: string; args: string[] } | { missing: string } {
+  if (/^(python|python3)$/i.test(bin)) {
+    const resolved = resolveHostPython();
+    if (resolved) return { bin: resolved, args: rest };
+    return { bin: "py", args: ["-3", ...rest] };
+  }
+  if (/^(npm|npx)$/i.test(bin)) {
+    const resolved = resolveNpm();
+    if (!resolved) return { missing: "이 컴퓨터에서 npm을 찾지 못했습니다." };
+    const cli = bin.toLowerCase() === "npx" ? path.join(path.dirname(resolved.cli), "npx-cli.js") : resolved.cli;
+    return { bin: resolved.node, args: [cli, ...rest] };
+  }
+  return { bin, args: rest };
 }
 
 function tokenize(command: string): string[] {
@@ -128,8 +178,14 @@ export async function runFoundationCommand(input: {
     return { ok: false, output: { decision: "approve", reason: decision.reason }, message: decision.reason };
   }
   const args = tokenize(input.command);
-  const [bin, ...rest] = args;
-  if (!bin) return { ok: false, output: {}, message: "빈 명령입니다." };
+  const [rawBin, ...rest] = args;
+  if (!rawBin) return { ok: false, output: {}, message: "빈 명령입니다." };
+  const spawned = commandSpawn(rawBin, rest);
+  if ("missing" in spawned) {
+    return { ok: false, output: { command: input.command }, message: spawned.missing };
+  }
+  const bin = spawned.bin;
+  const commandArgs = spawned.args;
   const id = `proc_${Date.now().toString(36)}`;
   const tracked: TrackedProcess = {
     id,
@@ -146,7 +202,17 @@ export async function runFoundationCommand(input: {
   processes.set(id, tracked);
   const cwd = filesDir(input.projectId);
   const result = await new Promise<{ status: TrackedProcess["status"]; exitCode: number | null }>((resolve) => {
-    const child = spawn(bin, rest, { cwd, env: scrubEnv(), shell: false, windowsHide: true });
+    let child: ChildProcess;
+    try {
+      child = spawn(bin, commandArgs, { cwd, env: scrubEnv(), shell: false, windowsHide: true });
+    } catch (error) {
+      tracked.status = "exited";
+      tracked.exitCode = 127;
+      tracked.stderr = error instanceof Error ? error.message : "실행하지 못했습니다.";
+      tracked.finishedAt = new Date().toISOString();
+      resolve({ status: "exited", exitCode: 127 });
+      return;
+    }
     tracked.child = child;
     let settled = false;
     const timer = setTimeout(() => {

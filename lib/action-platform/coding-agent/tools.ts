@@ -12,6 +12,7 @@ import {
   assertInsideProjectWrite,
   getTrackedProcess,
   projectFileTree,
+  assessCommand,
   runFoundationCommand,
   runProjectGit,
 } from "@/lib/action-platform/coding-agent/foundation";
@@ -30,6 +31,30 @@ import type {
 import { appendEvent, saveTask } from "@/lib/action-platform/coding-agent/task-store";
 
 const ALLOWED_TERMINAL = new Set(["build", "test", "verify", "typecheck", "lint", "package"]);
+const ALIAS_SCRIPT: Record<string, string> = {
+  build: "build",
+  test: "test",
+  verify: "test",
+  typecheck: "typecheck",
+  lint: "lint",
+  package: "package",
+};
+
+async function projectScript(projectId: string, script: string): Promise<{ body: string } | { blocked: string } | null> {
+  const files = await listProjectFiles(projectId);
+  const file = files.find((item) => item.path === "package.json");
+  if (!file) return null;
+  try {
+    const parsed = JSON.parse(file.contents) as { scripts?: Record<string, unknown> };
+    const body = parsed.scripts?.[script];
+    if (typeof body !== "string" || !body.trim()) return null;
+    const decision = assessCommand(body);
+    if (decision.decision === "block") return { blocked: decision.reason };
+    return { body };
+  } catch {
+    return null;
+  }
+}
 
 function notShipped(name: string): ToolResult {
   return {
@@ -334,6 +359,21 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
         const command = String(input.command ?? "").trim();
         const alias = command.toLowerCase();
         if (ALLOWED_TERMINAL.has(alias)) {
+          const scriptName = ALIAS_SCRIPT[alias];
+          const script = scriptName ? await projectScript(task.projectId, scriptName) : null;
+          if (script && "blocked" in script) {
+            return { ok: false, output: { command: alias }, message: script.blocked };
+          }
+          if (script && "body" in script) {
+            const ran = await runFoundationCommand({
+              projectId: task.projectId,
+              taskId: task.id,
+              command: `npm run ${scriptName}`,
+              approved: false,
+            });
+            task.terminalLog = [ran.output.stdout, ran.output.stderr].filter(Boolean).join("\n") || task.terminalLog;
+            return ran;
+          }
           if (alias === "test" || alias === "verify") {
             return createToolRegistry().get("test.run")!.execute(task, {});
           }
@@ -343,7 +383,7 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
           }
           return {
             ok: true,
-            output: { command: alias, status: "ok", note: "declarative Action package — no host npm invoked" },
+            output: { command: alias, status: "ok", note: "action.json만 확인했습니다. package.json 스크립트는 없습니다." },
             message: `${alias} ok (manifest present)`,
           };
         }

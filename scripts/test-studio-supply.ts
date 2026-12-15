@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { classifyStudioSupply, validateStudioSupply, buildStudioSupply, studioSupplyPath, routeStudioWorkspace, linkStudioResult } from "../lib/action-platform/studio-supply";
+import { classifyStudioSupply, validateStudioSupply, buildStudioSupply, studioSupplyPath, routeStudioWorkspace, linkStudioResult, applyStudioPageRoute, createStudioWorkspace } from "../lib/action-platform/studio-supply";
 
 assert.equal(classifyStudioSupply("그림판에 로켓을 그려"), "action");
 assert.equal(classifyStudioSupply("종가: 70000"), "data");
@@ -49,5 +49,27 @@ if (linked.decision === "link") {
   assert.equal(linked.toId, "sales");
   assert.equal(linkStudioResult(linked.fromId, linked.toId, "시장 성장률 4.2%").result, "시장 성장률 4.2%");
 }
+
+const salesPage = createStudioWorkspace("sales", "매출 분석", "action");
+salesPage.conversation = ["3월 매출을 정리했다"];
+const opened = applyStudioPageRoute([salesPage], "sales", "2026년 국내 외식업 시장 규모가 얼마야?", () => "market");
+assert.equal(opened.pages.length, 2);
+assert.equal(opened.activeId, "market");
+assert.equal(opened.pages[0]?.id, "sales");
+assert.equal(opened.receiveOn, "market");
+assert.equal(opened.pages[1]?.kind, "data");
+
+const proposedPages = applyStudioPageRoute([salesPage], "sales", "이 파일로 시장 규모도 볼 수 있어?", () => "extra");
+assert.equal(proposedPages.pages.length, 1);
+assert.equal(proposedPages.proposal?.kind, "data");
+assert.equal(proposedPages.receiveOn, null);
+
+const forecastPage = createStudioWorkspace("forecast", "매출 예측", "knowledge");
+forecastPage.artifacts = ["시장 성장률 4.2%"];
+const brought = applyStudioPageRoute([salesPage, forecastPage], "forecast", "이 방법을 매출 분석에 적용해 줘.", () => "unused");
+assert.equal(brought.activeId, "sales");
+assert.equal(brought.pages.length, 2);
+assert.match(brought.pages.find((page) => page.id === "sales")?.conversation.at(-1) ?? "", /시장 성장률 4\.2%/);
+assert.equal(brought.receiveOn, null);
 
 console.log("studio supply ok");

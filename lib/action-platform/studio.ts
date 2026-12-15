@@ -84,7 +84,12 @@ async function walkFiles(root: string, prefix = ""): Promise<Array<{ path: strin
       continue;
     }
     if (!entry.isFile()) continue;
-    const safe = safeRelativeFile(rel);
+    let safe: string;
+    try {
+      safe = safeRelativeFile(rel);
+    } catch {
+      continue;
+    }
     const contents = await readFile(abs, "utf8");
     files.push({ path: safe, contents });
   }
@@ -199,12 +204,41 @@ export async function latestRelease(projectId: string): Promise<ReleasePackage |
   return releases[0] ?? null;
 }
 
+async function prepareVerifiedRelease(projectId: string): Promise<ReleasePackage> {
+  const loaded = await readManifest(projectId);
+  if (!loaded.manifest) throw new Error(loaded.errors.join("; "));
+  const issues = guidelineIssues(loaded.manifest, loaded.handler);
+  if (issues.length > 0) throw new Error(issues.join("; "));
+  const execution = await executeAction(loaded.manifest, loaded.manifest.metadata.testInput, {
+    actorId: "studio",
+    recordUsage: false,
+  });
+  if (!execution.verified) throw new Error("검증을 통과하지 못해 게시 패키지를 만들지 않았습니다.");
+  const files = await listProjectFiles(projectId);
+  const release: ReleasePackage = {
+    id: newId("rel"),
+    projectId,
+    actionId: loaded.manifest.id,
+    version: loaded.manifest.version,
+    createdAt: new Date().toISOString(),
+    verified: true,
+    files: files.map((file) => file.path),
+    guideline: "pass",
+    executionId: execution.id,
+    readyToPublish: true,
+  };
+  const releaseDir = path.join(platformRoot(), "projects", safeSegment(projectId), "releases");
+  await ensureDir(releaseDir);
+  await writeJson(path.join(releaseDir, `${release.id}.json`), release);
+  return release;
+}
+
 export async function publishProject(projectId: string, approvePublish: boolean): Promise<StudioProject> {
   if (!approvePublish) throw new Error("Hub 배포에는 승인이 필요합니다.");
   const project = await loadProject(projectId);
   if (!project) throw new Error("프로젝트가 없습니다.");
-  const release = await latestRelease(projectId);
-  if (!release?.readyToPublish) throw new Error("검증된 Release Package가 없습니다.");
+  let release = await latestRelease(projectId);
+  if (!release?.readyToPublish) release = await prepareVerifiedRelease(projectId);
   const loaded = await readManifest(projectId);
   if (!loaded.manifest) throw new Error(loaded.errors.join("; "));
   const issues = guidelineIssues(loaded.manifest, loaded.handler);
