@@ -212,10 +212,10 @@ export function StudioIde({ projectId }: { projectId: string }) {
   const error = localError || project.error;
 
   return (
-    <div className="flex h-dvh flex-col bg-[#0b0b0f] text-zinc-100">
+    <div className="flex h-dvh flex-col bg-[#f6f8fb] text-[#182230]">
       <StudioTopBar />
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-white/10 py-3">
+        <aside className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-[#e5eaf1] py-3">
           {(
             [
               ["explorer", "탐색"],
@@ -241,7 +241,7 @@ export function StudioIde({ projectId }: { projectId: string }) {
                 if (id === "analytics") setPreviewTab("analytics");
               }}
               className={`flex h-9 w-9 items-center justify-center rounded-xl text-[10px] ${
-                rail === id ? "bg-violet-500 text-white" : "text-zinc-500 hover:bg-white/5 hover:text-zinc-200"
+                rail === id ? "bg-[#3182f6] text-white" : "text-[#718096] hover:bg-[#edf3fb] hover:text-[#182230]"
               }`}
             >
               {id === "ai" ? "AI" : label.slice(0, 1)}
