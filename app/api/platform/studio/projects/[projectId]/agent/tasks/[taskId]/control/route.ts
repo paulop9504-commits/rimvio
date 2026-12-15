@@ -4,6 +4,7 @@ import type { LLMProviderId, ModelSelectionMode } from "@/lib/action-platform/ll
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 type Params = { params: Promise<{ projectId: string; taskId: string }> };
 

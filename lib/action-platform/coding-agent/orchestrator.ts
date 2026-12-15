@@ -427,29 +427,26 @@ async function runNormalLoop(task: AgentTask): Promise<void> {
   await saveTask(task);
 }
 
-export async function startCodingAgentTask(input: {
-  projectId: string;
-  userRequest: string;
-  mode?: AgentMode;
-  maxIterations?: number;
-  modelMode?: ModelSelectionMode;
-  provider?: LLMProviderId | null;
-  model?: string | null;
-  /** Studio supplier only. The product agent must not start this task. */
-  audience?: "studio" | "product";
-  forceDeterministic?: boolean;
-}): Promise<AgentTask> {
-  if (input.audience === "product") {
-    throw new Error("메인 에이전트는 Studio 코딩을 실행하지 않습니다.");
-  }
-  const task = await createEmptyTask(input);
+/**
+ * Run the coding harness for an already-persisted queued task (async worker path).
+ * Does not create a second Agent Runtime — same loops as sync start.
+ */
+export async function executeQueuedCodingAgentTask(
+  taskId: string,
+  options?: {
+    forceDeterministic?: boolean;
+    onProgress?: (task: AgentTask) => Promise<void> | void;
+  },
+): Promise<AgentTask> {
+  const task = await loadTask(taskId);
+  if (!task) throw new Error("Task가 없습니다.");
+  if (task.status === "cancelled") return task;
+
   task.status = "running";
-  task.executionPlan = buildInitialPlan(task.mode);
-  task.modelMode = input.modelMode ?? "auto";
-  task.selectedProvider = input.provider ?? null;
-  task.selectedModel = input.model ?? null;
+  if (!task.executionPlan.length) task.executionPlan = buildInitialPlan(task.mode);
   await saveTask(task);
   await emit(task, "task_started", task.userRequest, { mode: task.mode });
+  await options?.onProgress?.(task);
 
   try {
     await applyModelSelection(task, {
@@ -467,11 +464,14 @@ export async function startCodingAgentTask(input: {
 
     if (task.mode === "normal" && !hasLlm) {
       await runNormalLoop(task);
-    } else if (hasLlm && !input.forceDeterministic) {
+    } else if (hasLlm && !options?.forceDeterministic) {
       task.stage = "plan";
       await emit(task, "stage", "LLM TOOL LOOP");
+      await options?.onProgress?.(task);
       const llmResult = await runLlmToolLoop(task);
-      if (llmResult.ok) {
+      if (task.status === "waiting_approval" || task.status === "cancelled" || task.status === "paused") {
+        await saveTask(task);
+      } else if (llmResult.ok) {
         task.status = "completed";
         task.stage = "complete";
         task.message = `${llmResult.message} · ${task.modelSelectionReason ?? ""}`.trim();
@@ -522,7 +522,35 @@ export async function startCodingAgentTask(input: {
     await saveTask(task);
   }
 
-  return (await loadTask(task.id)) ?? task;
+  const finished = (await loadTask(task.id)) ?? task;
+  await options?.onProgress?.(finished);
+  return finished;
+}
+
+/** Sync helper for existing tests — prefer enqueueCodingAgentTask for HTTP. */
+export async function startCodingAgentTask(input: {
+  projectId: string;
+  userRequest: string;
+  mode?: AgentMode;
+  maxIterations?: number;
+  modelMode?: ModelSelectionMode;
+  provider?: LLMProviderId | null;
+  model?: string | null;
+  /** Studio supplier only. The product agent must not start this task. */
+  audience?: "studio" | "product";
+  forceDeterministic?: boolean;
+}): Promise<AgentTask> {
+  if (input.audience === "product") {
+    throw new Error("메인 에이전트는 Studio 코딩을 실행하지 않습니다.");
+  }
+  const task = await createEmptyTask(input);
+  task.status = "queued";
+  task.executionPlan = buildInitialPlan(task.mode);
+  task.modelMode = input.modelMode ?? "auto";
+  task.selectedProvider = input.provider ?? null;
+  task.selectedModel = input.model ?? null;
+  await saveTask(task);
+  return executeQueuedCodingAgentTask(task.id, { forceDeterministic: input.forceDeterministic });
 }
 
 export async function switchTaskModel(
@@ -546,26 +574,37 @@ export async function pauseTask(taskId: string): Promise<AgentTask | null> {
   task.pausedAt = new Date().toISOString();
   await saveTask(task);
   await emit(task, "task_paused", "paused by user");
+  const { loadStudioJob, saveStudioJob } = await import("@/lib/action-platform/coding-agent/async-job/job-store");
+  const job = await loadStudioJob(taskId);
+  if (job) {
+    job.status = "awaiting_approval";
+    job.leaseExpiresAt = null;
+    job.workerId = null;
+    job.fenceToken += 1;
+    job.progress = { ...job.progress, message: "paused — worker yielded" };
+    await saveStudioJob(job);
+  }
   return task;
 }
 
 export async function resumeTask(taskId: string): Promise<AgentTask | null> {
   const task = await loadTask(taskId);
   if (!task || (task.status !== "paused" && task.status !== "waiting_approval")) return task;
-  // Resume re-enters guide loop from current files (idempotent scaffold overwrite + verify)
-  task.status = "running";
+  task.status = "queued";
   task.pausedAt = null;
+  task.message = "queued for resume";
   await saveTask(task);
-  await emit(task, "task_resumed", "resumed by user");
-  try {
-    await runGuideLoop(task);
-  } catch (error) {
-    task.status = "failed";
-    task.message = error instanceof Error ? error.message : "resume failed";
-    await emit(task, "task_failed", task.message);
-    await saveTask(task);
+  await emit(task, "task_resumed", "resumed by user — requeued");
+  const { requeueStudioJobForResume } = await import("@/lib/action-platform/coding-agent/async-job/cas-claim");
+  const { scheduleStudioJobWorker } = await import("@/lib/action-platform/coding-agent/async-job/worker");
+  const { loadStudioJob } = await import("@/lib/action-platform/coding-agent/async-job/job-store");
+  if (await loadStudioJob(taskId)) {
+    await requeueStudioJobForResume(taskId);
+    scheduleStudioJobWorker({ projectId: task.projectId });
+    return (await loadTask(taskId)) ?? task;
   }
-  return (await loadTask(taskId)) ?? task;
+  // No async job row (legacy sync task) — run harness inline.
+  return executeQueuedCodingAgentTask(taskId, { forceDeterministic: true });
 }
 
 export async function cancelTask(taskId: string): Promise<AgentTask | null> {
@@ -577,6 +616,8 @@ export async function cancelTask(taskId: string): Promise<AgentTask | null> {
   task.message = "cancelled by user";
   await saveTask(task);
   await emit(task, "task_cancelled", task.message);
+  const { markStudioJobCancelled } = await import("@/lib/action-platform/coding-agent/async-job/cas-claim");
+  await markStudioJobCancelled(taskId);
   return task;
 }
 

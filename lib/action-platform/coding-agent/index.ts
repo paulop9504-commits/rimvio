@@ -15,6 +15,7 @@ export {
 } from "@/lib/action-platform/coding-agent/task-store";
 export {
   startCodingAgentTask,
+  executeQueuedCodingAgentTask,
   pauseTask,
   resumeTask,
   cancelTask,
@@ -22,3 +23,9 @@ export {
   runCodingAgentViaOrchestrator,
   switchTaskModel,
 } from "@/lib/action-platform/coding-agent/orchestrator";
+export {
+  enqueueCodingAgentTask,
+  tickStudioJobWorker,
+  loadStudioJob,
+  toStudioPollStatus,
+} from "@/lib/action-platform/coding-agent/async-job";

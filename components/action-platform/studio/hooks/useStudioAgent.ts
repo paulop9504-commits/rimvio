@@ -41,6 +41,32 @@ export function useStudioAgent(projectId: string) {
     }
   }, []);
 
+  const pollTask = useCallback(
+    async (taskId: string): Promise<TaskSummary> => {
+      const terminal = new Set(["completed", "failed", "cancelled", "awaiting_approval"]);
+      const started = Date.now();
+      while (Date.now() - started < 180_000) {
+        const response = await fetch(`/api/platform/studio/projects/${projectId}/agent/tasks/${taskId}`);
+        const body = (await response.json()) as { task?: TaskSummary; message?: string };
+        if (!body.task) throw new Error(body.message ?? "Task 조회 실패");
+        setTask(body.task);
+        setLog(
+          [
+            `status=${body.task.status}`,
+            body.task.modelSelectionReason ?? "",
+            body.task.message,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+        if (terminal.has(String(body.task.status))) return body.task;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      throw new Error("작업 대기 시간이 초과되었습니다.");
+    },
+    [projectId],
+  );
+
   const runAgent = useCallback(async () => {
     setPending("agent");
     setChat((prev) => [...prev, { role: "user", text: utterance }]);
@@ -56,28 +82,34 @@ export function useStudioAgent(projectId: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ utterance, mode, modelMode, provider, model }),
       });
-      const body = (await response.json()) as { task?: TaskSummary; message?: string };
-      if (!body.task) throw new Error(body.message ?? "Task 실패");
+      const body = (await response.json()) as {
+        task?: TaskSummary;
+        enqueued?: boolean;
+        message?: string;
+      };
+      if (!body.task) throw new Error(body.message ?? "Task enqueue 실패");
       setTask(body.task);
+      setLog(`queued · polling ${body.task.id}`);
+      const finished = await pollTask(body.task.id);
       const lines = [
-        body.task.modelSelectionReason ?? "",
-        `llm=${body.task.llmUsed ? "yes" : "no"} ${body.task.selectedProvider ?? "-"}/${body.task.selectedModel ?? "-"}`,
-        ...body.task.executionPlan.map(
+        finished.modelSelectionReason ?? "",
+        `llm=${finished.llmUsed ? "yes" : "no"} ${finished.selectedProvider ?? "-"}/${finished.selectedModel ?? "-"}`,
+        ...finished.executionPlan.map(
           (step) =>
             `${step.status === "done" ? "✓" : step.status === "failed" ? "✗" : "·"} ${step.title}${
               step.detail ? ` — ${step.detail}` : ""
             }`,
         ),
-        body.task.terminalLog ?? "",
-        body.task.message,
+        finished.terminalLog ?? "",
+        finished.message,
       ].filter(Boolean);
       setLog(lines.join("\n"));
-      setChat((prev) => [...prev, { role: "assistant", text: body.task!.message }]);
-      return body.task;
+      setChat((prev) => [...prev, { role: "assistant", text: finished.message }]);
+      return finished;
     } finally {
       setPending(null);
     }
-  }, [projectId, utterance, mode, modelFamily, manualModel, models]);
+  }, [projectId, utterance, mode, modelFamily, manualModel, models, pollTask]);
 
   const runFile = useCallback(async (filePath: string) => {
     setPending("run");
