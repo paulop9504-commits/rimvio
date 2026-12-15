@@ -205,6 +205,7 @@
     "test:reality-command-engine": "npx tsx scripts/test-reality-command-engine.ts",
     "test:reality-draft-engine": "npx tsx scripts/test-reality-draft-engine.ts",
     "test:agent-runtime": "npx tsx scripts/test-agent-runtime.ts",
+    "test:infra-execution-plane": "npx tsx scripts/test-infra-execution-plane.ts",
     "test:agent-runtime-autonomous": "npx tsx scripts/test-agent-runtime-autonomous-e2e.ts",
     "test:capability-ledger": "npx tsx scripts/test-capability-ledger.ts",
     "test:sandbox": "npx tsx scripts/test-sandbox-controller.ts && npx tsx scripts/test-sandbox-verify.ts && npx tsx scripts/test-sandbox-execution-lifecycle.ts && npx tsx scripts/test-product-search-e2e.ts",

@@ -1,0 +1,27 @@
+# Infra Execution Plane (Phase A)
+
+**Canonical proposal (Project Library):** ask coordinator for `docs/rimvio-infra-architecture-upgrade-proposal.md` in the Project store.  
+**Wire:** `lib/rimvio-core/execution-plane.ts` · test: `npm run test:infra-execution-plane`
+
+## Law
+
+1. **Vercel** stays web deploy + short request handling.  
+2. **Supabase** stays durable users / projects / Actions / run history / Evidence (+ future Job rows).  
+3. **One Agent Runtime** (ADR-045) — Workers execute spine stages; never a second Runtime.  
+4. **No Redis/BullMQ** until `evaluateQueueTechIntroduction` gates all pass (measured bottlenecks).  
+5. Long/heavy work (`studio_terminal`, coding loops, Playwright, composition workflows) classifies as `agent_job_worker`.
+
+## Planes
+
+| Plane | Owns |
+|-------|------|
+| `web_request` | Auth, SSR, enqueue, status poll, soft patches, Commit approval |
+| `agent_job_worker` | Long execute, terminal/sandbox spawn, multi-iteration loops |
+
+## Adapters (swap later)
+
+`local_process` (live) · `vercel_sandbox` · `cloudflare` · `aws` · `desktop_local` — interface only until Phase C.
+
+## Related
+
+- ADR-045 · ADR-062 · `docs/action-platform/HYBRID_PLATFORM.md` · `docs/SANDBOX_ARCHITECTURE.md`
