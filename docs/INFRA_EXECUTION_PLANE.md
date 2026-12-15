@@ -9,7 +9,8 @@
 2. **Supabase** stays durable users / projects / Actions / run history / Evidence (+ future Job rows).  
 3. **One Agent Runtime** (ADR-045) — Workers execute spine stages; never a second Runtime.  
 4. **No Redis/BullMQ** until `evaluateQueueTechIntroduction` gates all pass (measured bottlenecks).  
-5. Long/heavy work (`studio_terminal`, coding loops, Playwright, composition workflows) classifies as `agent_job_worker`.
+5. Long/heavy work (`studio_terminal`, coding loops, Playwright, composition workflows) classifies as `agent_job_worker`.  
+6. **Phase B template:** reuse PC Local Agent Supabase claim/heartbeat/complete (`pc_local_agent_tasks`) — Studio coding `POST` must stop awaiting the full loop without `maxDuration`.
 
 ## Planes
 
