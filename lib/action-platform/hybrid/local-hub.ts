@@ -165,7 +165,7 @@ export async function publishLocalHubReleasePackage(input: LocalHubReleaseInput)
   const dir = entryDir(manifest.id);
   await ensureDir(dir);
   const { writeFile } = await import("node:fs/promises");
-  const allowed = new Set(["action.json", "handler.json", "test.json", "verification.json", "README.md"]);
+  const allowed = new Set(["action.json", "handler.json", "plan.json", "test.json", "verification.json", "README.md"]);
   for (const file of bundleFiles) {
     if (!allowed.has(file.path)) continue;
     const abs = path.join(dir, file.path);

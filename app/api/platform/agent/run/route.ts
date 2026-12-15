@@ -11,6 +11,10 @@ export async function POST(request: Request) {
     confirmDestructive?: boolean;
     dryRun?: boolean;
     allowRealShutdown?: boolean;
+    allowRealDesktop?: boolean;
+    allowRealFiles?: boolean;
+    allowRealInstall?: boolean;
+    confirmSoftwareInstall?: boolean;
     includeLocalHub?: boolean;
     environment?: "saas" | "desktop" | "local_first";
   };
@@ -24,8 +28,28 @@ export async function POST(request: Request) {
     confirmDestructive: body.confirmDestructive,
     dryRun: body.dryRun,
     allowRealShutdown: body.allowRealShutdown,
+    allowRealDesktop: body.allowRealDesktop,
+    allowRealFiles: body.allowRealFiles ?? body.allowRealDesktop,
+    allowRealInstall: body.allowRealInstall,
+    confirmSoftwareInstall: body.confirmSoftwareInstall,
     includeLocalHub: body.includeLocalHub,
     environment: body.environment,
   });
-  return NextResponse.json({ ok: run.status === "succeeded", run });
+  const contract = run.desktopContract;
+  return NextResponse.json({
+    ok: run.status === "succeeded" && contract?.operationStatus !== "failed",
+    run,
+    honesty: {
+      executionMode: run.executionMode,
+      dataMode: run.dataMode,
+      dryRun: run.dryRun,
+      osActionRuntime: run.osActionRuntime,
+      executionStatus: run.executionStatus ?? run.status,
+      verificationStatus: run.verificationStatus,
+      evidence: run.evidenceIds,
+      limitations: run.limitations,
+    },
+    /** Phase 2.1 Desktop execution contract */
+    contract,
+  });
 }

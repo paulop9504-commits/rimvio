@@ -215,8 +215,14 @@ export function shapeInputForAction(
   // Schema-driven optional fills from NL (property names — never Action-id branches).
   const props = action.inputSchema.properties ?? {};
   if (props.subject && (input.subject === undefined || input.subject === "")) {
-    if (/로켓|rocket/i.test(utterance)) input.subject = "rocket";
+    if (/우주선|spaceship/i.test(utterance)) input.subject = "spaceship";
+    else if (/건물|building|house/i.test(utterance)) input.subject = "building";
+    else if (/사각형|네모|세모|삼각형|동그라미|원형|rectangle|square|triangle|circle/i.test(utterance)) {
+      input.subject = "shape";
+    }
+    else if (/로켓|rocket/i.test(utterance)) input.subject = "rocket";
     else if (/자동차|car/i.test(utterance)) input.subject = "car";
+    else if (/별|star/i.test(utterance)) input.subject = "star";
   }
   if (props.color && (input.color === undefined || input.color === "")) {
     if (/빨간|빨강|red/i.test(utterance)) input.color = "red";
@@ -224,6 +230,64 @@ export function shapeInputForAction(
   }
   if (props.saveLocation && (input.saveLocation === undefined || input.saveLocation === "")) {
     if (/바탕\s*화면|desktop/i.test(utterance)) input.saveLocation = "desktop";
+  }
+  // Phase 2.5 capability resolve
+  if (action.intent === "capability_resolve" || action.id === "capability.resolve") {
+    if (props.query && (input.query === undefined || input.query === "")) {
+      input.query = utterance;
+    }
+    if (props.approveActionCreate && /(생성|만들어|만들어줘|create\s*action|승인\s*생성)/i.test(utterance)) {
+      input.approveActionCreate = true;
+    }
+    if (props.approvePublish && /(배포|publish|허브\s*등록)/i.test(utterance)) {
+      input.approvePublish = true;
+    }
+    if (props.fixture && /fixture|샘플/i.test(utterance)) input.fixture = true;
+  }
+
+  // Phase 2.4 software acquire
+  if (action.intent === "software_acquire" || action.id === "software.discover-install") {
+    if (props.query && (input.query === undefined || input.query === "")) {
+      input.query = utterance;
+    }
+    if (props.fixture && /fixture|샘플/i.test(utterance)) input.fixture = true;
+    if (props.confirmInstall && /(승인|확인|install\s*ok|설치\s*진행)/i.test(utterance)) {
+      input.confirmInstall = true;
+    }
+    if (props.confirmAdmin && /(관리자|admin|uac)/i.test(utterance)) {
+      input.confirmAdmin = true;
+    }
+  }
+
+  // Phase 2.3 CSV merge — extract folder path or fixture flag
+  if (action.intent === "csv_merge_xlsx" || action.id === "data.csv-merge-xlsx") {
+    if (props.fixture && /fixture|샘플|테스트\s*데이터/i.test(utterance)) {
+      input.fixture = true;
+    }
+    if (props.sourceDir && (input.sourceDir === undefined || input.sourceDir === "")) {
+      const quoted = utterance.match(/["']([^"']+)["']/);
+      const winPath = utterance.match(/([A-Za-z]:\\[^\s]+)/);
+      const unixPath = utterance.match(/(\/(?:tmp|Users|home|var)[^\s]+)/);
+      if (quoted?.[1]) input.sourceDir = quoted[1];
+      else if (winPath?.[1]) input.sourceDir = winPath[1];
+      else if (unixPath?.[1]) input.sourceDir = unixPath[1];
+    }
+    if (props.confirmOverwrite && /덮어|overwrite|강제\s*저장/i.test(utterance)) {
+      input.confirmOverwrite = true;
+    }
+  }
+  if (props.op && (input.op === undefined || input.op === "")) {
+    if (/list_dir|목록|list\s*dir|디렉터리/i.test(utterance)) input.op = "list_dir";
+    else if (/read_file|읽어|파일\s*읽/i.test(utterance)) input.op = "read_file";
+    else if (/write_file|써|파일\s*쓰/i.test(utterance)) input.op = "write_file";
+    else if (/launch_app|실행|textedit|preview|finder|calculator/i.test(utterance)) input.op = "launch_app";
+    else input.op = "status";
+  }
+  if (props.appId && (input.appId === undefined || input.appId === "")) {
+    if (/textedit|텍스트\s*편집/i.test(utterance)) input.appId = "textedit";
+    else if (/preview|미리보기/i.test(utterance)) input.appId = "preview";
+    else if (/finder|파인더/i.test(utterance)) input.appId = "finder";
+    else if (/calculator|계산기/i.test(utterance)) input.appId = "calculator";
   }
   if (props.content && (input.content === undefined || input.content === "")) {
     input.content = utterance;

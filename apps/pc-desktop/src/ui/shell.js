@@ -201,6 +201,73 @@ document.getElementById("composer").addEventListener("submit", (event) => {
     const result = await window.rimvioPc.run(text);
     if (result?.openRimvio || result?.error === "not_connected") {
       void window.rimvioPc.openRimvio();
+      return;
+    }
+    // Phase 2.1 Product Agent contract — never show simulated as real completed
+    if (result?.source === "product-agent") {
+      const contract = result.contract || result.run?.desktopContract;
+      const mode = contract?.executionMode || result.executionMode || result.run?.executionMode || "none";
+      const op = contract?.operationStatus || result.operationStatus || (result.ok ? "simulated" : "failed");
+      const execId = result.executionId || result.run?.id || "";
+      crumb.innerHTML = `Rimvio <span>›</span> Agent <span>·</span> ${esc(mode)}/${esc(op)}`;
+      const outPath =
+        contract?.output?.outputPath ||
+        result.run?.executions?.[0]?.output?.outputPath ||
+        "";
+      const out = contract?.output || result.run?.executions?.[0]?.output || {};
+      const installOnly =
+        out.userTaskCompleted === false &&
+        (out.selected || out.install || /software|install/i.test(String(out.status || "")));
+      const life = Array.isArray(out.lifecycle) ? out.lifecycle.slice(0, 8).join("→") : "";
+      const capPhases = Array.isArray(out.phases)
+        ? out.phases.map((p) => `${p.id}:${p.status}`).slice(0, 4).join(" · ")
+        : "";
+      const wfNodes = result.run?.composition?.workflow?.nodes;
+      const wfId = result.run?.composition?.workflow?.workflowId || "";
+      if (wfId) {
+        for (const id of ["wf-pause", "wf-resume", "wf-cancel"]) {
+          const button = document.getElementById(id);
+          if (button) {
+            button.hidden = false;
+            button.dataset.workflowId = wfId;
+          }
+        }
+        void refreshWorkflowPanel(wfId, result.run.composition.workflow);
+      }
+      const wfLine = Array.isArray(wfNodes)
+        ? wfNodes.map((n) => `${n.actionId}:${n.status}`).slice(0, 6).join(" · ")
+        : "";
+      const note = contract?.completedForReal
+        ? installOnly
+          ? `설치 확인 · 본 작업은 별도 · ${execId}${outPath ? ` · ${outPath}` : ""}${life ? ` · ${life}` : ""}`
+          : `실완료 · ${execId}${outPath ? ` · ${outPath}` : ""}`
+        : op === "blocked"
+          ? "권한 차단 — 실행하지 않음"
+          : mode === "dry-run" || mode === "dry_run"
+            ? life
+              ? `Software · ${life}`
+              : capPhases
+              ? `Capability 해석(Dry-run) · ${capPhases}`
+              : wfLine
+                ? `Workflow · ${wfLine}`
+                : "Dry-run — 실제 OS 작업 없음"
+            : mode === "fixture"
+              ? "Fixture 샘플 — 실데이터 아님"
+              : out.engineDecision
+                ? `Capability · ${out.engineDecision}${out.verificationLevel ? ` · ${out.verificationLevel}` : ""}`
+                : out.strategyUsed
+                ? `Capability · ${out.strategyUsed} · ${out.status || op}`
+                : result.message || "";
+      const shown =
+        wfLine && !String(note).includes(wfLine)
+          ? `${note ? `${note} · ` : ""}Workflow · ${wfLine}`
+          : note;
+      if (chipPc) {
+        document.getElementById("chip-pc-label").textContent =
+          op === "completed" ? "완료" : op === "blocked" ? "차단" : result.ok === false ? "실패" : "Agent";
+        chipPc.classList.toggle("on", op === "completed" || op === "simulated");
+        chipPc.title = shown;
+      }
     }
   })();
 });
@@ -216,7 +283,117 @@ document.getElementById("btn-search").addEventListener("click", () => {
 });
 document.getElementById("btn-pin").addEventListener("click", () => undefined);
 
+async function refreshRuntimeChip() {
+  const label = document.getElementById("chip-runtime-label");
+  const chip = document.getElementById("chip-runtime");
+  if (!label || !chip || !window.rimvioDesktop?.getEnvironment) {
+    return;
+  }
+  try {
+    const env = await window.rimvioDesktop.getEnvironment();
+    const platform = env.platform || "desktop";
+    const runtime = env.osActionRuntime || "none";
+    label.textContent =
+      runtime === "windows-local"
+        ? `${platform} · windows-local`
+        : `${platform} · shell only`;
+    chip.title = env.osActionRuntimeNote || "OS Action Runtime";
+    chip.classList.toggle("on", runtime === "windows-local");
+  } catch {
+    label.textContent = "Runtime ?";
+  }
+}
+
+function modeLabel(mode) {
+  if (mode === "dry-run" || mode === "dry_run") return "Dry-run — 실제 작업 아님";
+  if (mode === "fixture") return "샘플 — 실데이터 아님";
+  if (mode === "real") return "real 기록 — 체크포인트만으로 성공이 확정되지는 않음";
+  return mode || "";
+}
+
+function renderWorkflowPanel(detail) {
+  const root = document.getElementById("wf-detail");
+  const summary = document.getElementById("wf-summary");
+  const list = document.getElementById("wf-nodes");
+  const chip = document.getElementById("wf-panel-label");
+  if (!root || !summary || !list) return;
+  if (!detail || detail.ok === false) {
+    summary.textContent = detail?.reason || detail?.message || "워크플로 상태를 읽지 못했습니다";
+    list.replaceChildren();
+    root.hidden = false;
+    return;
+  }
+  root.hidden = false;
+  const counts = detail.counts || {};
+  const status = detail.status || "";
+  if (chip) chip.textContent = `${detail.workflowId || ""} · ${status}`;
+  summary.textContent = [
+    detail.workflowId,
+    status,
+    modeLabel(detail.executionMode),
+    `완료 ${counts.completed ?? 0}/${counts.total ?? (detail.nodes || []).length}`,
+    `실패 ${counts.failed ?? 0}`,
+    `대기 ${counts.pending ?? 0}`,
+    detail.updatedAt || "",
+    "체크포인트는 작업 성공의 증거가 아닙니다",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  list.replaceChildren();
+  for (const node of detail.nodes || []) {
+    const item = document.createElement("li");
+    item.textContent = [
+      node.stepId,
+      node.actionId,
+      node.status,
+      `시도 ${node.attempts ?? 0}`,
+      node.failureReason || "",
+      node.evidenceId ? `evidence ${node.evidenceId}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    list.appendChild(item);
+  }
+}
+
+async function refreshWorkflowPanel(workflowId, fallback) {
+  if (window.rimvioDesktop?.workflowControl) {
+    const live = await window.rimvioDesktop.workflowControl({ op: "status", workflowId });
+    if (live?.ok) {
+      renderWorkflowPanel(live);
+      return;
+    }
+  }
+  renderWorkflowPanel({
+    ok: true,
+    workflowId,
+    status: fallback?.status || "",
+    executionMode: fallback?.executionMode || "",
+    nodes: fallback?.nodes || [],
+    counts: undefined,
+  });
+}
+
+function bindWorkflowButton(id, op) {
+  const button = document.getElementById(id);
+  if (!button || !window.rimvioDesktop?.workflowControl) return;
+  button.addEventListener("click", () => {
+    const workflowId = button.dataset.workflowId || "";
+    void window.rimvioDesktop.workflowControl({ op, workflowId }).then((result) => {
+      if (!result?.ok) {
+        renderWorkflowPanel({ ok: false, reason: result?.reason || result?.message || "failed" });
+      }
+      void refreshWorkflowPanel(workflowId);
+    });
+  });
+}
+
+bindWorkflowButton("wf-pause", "pause");
+bindWorkflowButton("wf-resume", "resume");
+bindWorkflowButton("wf-cancel", "cancel");
+
 void tick();
+void refreshRuntimeChip();
 setInterval(() => {
   void tick();
 }, 1400);

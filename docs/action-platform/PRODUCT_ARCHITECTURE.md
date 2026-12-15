@@ -63,7 +63,7 @@ Until extract is required, packages live as modules under `lib/action-platform/`
 | Hub | `/platform/hub` | `lib/action-platform/registry.ts` · `usage.ts` |
 | Studio | `/platform/studio` | `lib/action-platform/studio.ts` · `guideline.ts` |
 | Admin | — | not started |
-| Hybrid / Desktop | `/platform/hybrid` · `apps/pc-desktop` | Runtime adapters · Electron Studio window |
+| Hybrid / Desktop | `/platform/hybrid` · `apps/pc-desktop` | Electron Win+macOS shell · Runtime adapters · OS Actions (`windows-local`; `macos-local` later) — see `HYBRID_PLATFORM.md` |
 | Docs | `docs/action-platform/` | this tree |
 
 ## Package map (target → today)

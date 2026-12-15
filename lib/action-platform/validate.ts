@@ -149,11 +149,25 @@ export function validateActionManifest(
   if (!isObject(value.runtimeRequirements) || typeof value.runtimeRequirements.network !== "boolean") {
     errors.push("runtimeRequirements.network is required");
   } else if (
-    !["fixture", "api", "browser", "windows-local", "file", "code"].includes(
+    !["fixture", "api", "browser", "windows-local", "macos-local", "file", "code"].includes(
       String(value.runtimeRequirements.adapter),
     )
   ) {
-    errors.push("runtime adapter must be fixture, api, browser, windows-local, file, or code");
+    errors.push(
+      "runtime adapter must be fixture, api, browser, windows-local, macos-local, file, or code",
+    );
+  }
+  if (value.platforms !== undefined) {
+    if (!Array.isArray(value.platforms) || value.platforms.length === 0) {
+      errors.push("platforms must be a non-empty array when present");
+    } else {
+      const allowed = new Set(["windows", "macos", "cross-platform"]);
+      for (const tag of value.platforms) {
+        if (!allowed.has(String(tag))) {
+          errors.push(`unknown platforms tag ${String(tag)}`);
+        }
+      }
+    }
   }
   if (!isObject(value.verification) || !Array.isArray(value.verification.rules) || value.verification.rules.length === 0) {
     errors.push("verification.rules is required");
@@ -161,6 +175,9 @@ export function validateActionManifest(
     for (const rule of value.verification.rules) {
       if (!RULES.includes(rule as VerificationRuleName)) errors.push(`unknown verification rule ${String(rule)}`);
     }
+  }
+  if (value.executionPolicy !== undefined) {
+    errors.push(...executionPolicyErrors(value.executionPolicy));
   }
   if (!isObject(value.recovery) || typeof value.recovery.strategy !== "string") {
     errors.push("recovery.strategy is required");
@@ -203,6 +220,34 @@ export function validateActionManifest(
   const manifest = value as unknown as ActionManifest;
   manifest.tags = normalizeTags(manifest.tags);
   return { ok: true, manifest };
+}
+
+function executionPolicyErrors(value: unknown): string[] {
+  if (!isObject(value)) return ["executionPolicy must be an object"];
+  const errors: string[] = [];
+  const idempotency = new Set(["idempotent", "conditionally_idempotent", "non_idempotent", "unknown"]);
+  const retryPolicy = new Set([
+    "never",
+    "safe_retry",
+    "retry_after_verification",
+    "user_approval_required",
+    "recovery_only",
+  ]);
+  const sideEffect = new Set(["none", "local", "external"]);
+  const guarantee = new Set(["at_most_once", "at_least_once", "effectively_once", "unknown"]);
+  if (!idempotency.has(String(value.idempotency))) errors.push("executionPolicy.idempotency is invalid");
+  if (!retryPolicy.has(String(value.retryPolicy))) errors.push("executionPolicy.retryPolicy is invalid");
+  if (!sideEffect.has(String(value.sideEffectLevel))) errors.push("executionPolicy.sideEffectLevel is invalid");
+  if (!guarantee.has(String(value.executionGuarantee))) {
+    errors.push("executionPolicy.executionGuarantee is invalid");
+  }
+  if (value.timeoutMs !== undefined) {
+    const timeoutMs = Number(value.timeoutMs);
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 300_000) {
+      errors.push("executionPolicy.timeoutMs must be 1000..300000");
+    }
+  }
+  return errors;
 }
 
 export function isWriteStep(step: ActionStep): step is Extract<ActionStep, { type: "write_xlsx" }> {

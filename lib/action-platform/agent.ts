@@ -21,13 +21,58 @@ import { tryOntologyAwarePlan } from "@/lib/ontology-pool/agent/run";
 import { discoverPublishedForAgent } from "@/lib/unified-resource/discover";
 import { trackShopEngage } from "@/lib/unified-resource/engage";
 import { searchHubResources } from "@/lib/resource-discovery/search";
+import { getExecutableAction } from "@/lib/action-platform/registry";
 import { composeFromDiscovery } from "@/lib/resource-composition/compose";
 import { executeCompositionPlan } from "@/lib/resource-composition/execute";
+import {
+  planFromProposedWorkflow,
+  type ProposedWorkflowNode,
+} from "@/lib/resource-composition/workflow-contract";
 import {
   annotatePlanWithIntent,
   buildTaskGraphFromIntent,
   stampResourceVersions,
 } from "@/lib/resource-composition/task-graph";
+import { platformRequestUnsupported } from "@/lib/action-platform/need-gate";
+import { withExecutionHonesty } from "@/lib/action-platform/execution-honesty";
+import { withDesktopExecutionContract } from "@/lib/action-platform/desktop-execution-contract";
+
+function taskProgressFor(input: {
+  status: "succeeded" | "failed";
+  trustedAcquisition?: ProductAgentRun["trustedAcquisition"];
+  executions: Array<{ output?: Record<string, unknown> }>;
+}): NonNullable<ProductAgentRun["taskProgress"]> {
+  const packagePublished =
+    input.trustedAcquisition?.decision === "published" ||
+    input.trustedAcquisition?.decision === "already_published" ||
+    input.trustedAcquisition?.decision === "reuse";
+  const runtimeExecuted = input.executions.some((execution) => {
+    const output = execution.output ?? {};
+    return output.dryRun !== true && output.uiInteracted === true && output.paintOpened === true;
+  });
+  const colorBlocked = input.executions.some((execution) => {
+    const colors = execution.output?.colorVerification;
+    if (!colors || colors === "not_verified") return false;
+    if (typeof colors !== "object") return true;
+    return Object.values(colors as Record<string, string>).some((value) => value !== "passed");
+  });
+  const taskCompleted = input.status === "succeeded" && runtimeExecuted && !colorBlocked;
+  const dryRun = input.executions.some((execution) => execution.output?.dryRun === true);
+  const stage = taskCompleted
+    ? "task_completed"
+    : input.trustedAcquisition?.decision === "gap" && input.executions.length === 0
+      ? "capability_gap"
+      : input.status === "failed"
+        ? "failed"
+        : dryRun
+          ? "dry_run"
+          : runtimeExecuted
+            ? "runtime_executed"
+            : packagePublished
+              ? "package_published"
+              : "failed";
+  return { packagePublished, runtimeExecuted, taskCompleted, stage };
+}
 
 export type ProductAgentOptions = {
   actorId?: string;
@@ -39,6 +84,18 @@ export type ProductAgentOptions = {
   allowRealShutdown?: boolean;
   /** Real mspaint OS interact — needs RIMVIO_ALLOW_REAL_DESKTOP=1. */
   allowRealDesktop?: boolean;
+  /** Real allowlisted CSV/xlsx file work (Phase 2.3). */
+  allowRealFiles?: boolean;
+  /** Real software install (Phase 2.4). */
+  allowRealInstall?: boolean;
+  /** Pass confirmInstall into software Action input shaping via confirmDestructive bridge when set. */
+  confirmSoftwareInstall?: boolean;
+  /**
+   * Structured workflow proposal. Validated and converted to a CompositionPlan
+   * before any handler. Permissions come from the registry, not the proposal.
+   */
+  proposedWorkflow?: ProposedWorkflowNode[];
+  proposedPlanId?: string;
   /** Merge Local Hub into Discovery (Desktop / local-first). SaaS leaves unset/false. */
   includeLocalHub?: boolean;
   environment?: "saas" | "desktop" | "local_first";
@@ -61,7 +118,11 @@ export async function runProductAgent(
       : options.environment === "saas"
         ? false
         : undefined);
-  return runWithLocalHubPolicy(includeLocalHub, () => runProductAgentBody(utterance, options));
+  return runWithLocalHubPolicy(includeLocalHub, async () => {
+    const run = await runProductAgentBody(utterance, options);
+    const honest = withExecutionHonesty(run, { dryRunRequested: options.dryRun === true });
+    return withDesktopExecutionContract(honest, { dryRunRequested: options.dryRun === true });
+  });
 }
 
 async function runProductAgentBody(
@@ -72,6 +133,10 @@ async function runProductAgentBody(
   const id = newId("run");
   const text = utterance.trim();
   const phases: Phase[] = [];
+  const { shouldIncludeLocalHub, hydrateLocalHubHandlers } = await import(
+    "@/lib/action-platform/hybrid/local-hub"
+  );
+  if (shouldIncludeLocalHub()) await hydrateLocalHubHandlers();
 
   // B: One Agent Runtime ingress (ADR-045) — Hub execution stays Executor capability.
   const spine = spineIngressFromLegacy({
@@ -88,6 +153,10 @@ async function runProductAgentBody(
     status: "done",
     detail: `entered ${spine.source} · stage=${spine.stage}`,
   });
+
+  if (options.proposedWorkflow) {
+    return runProposedWorkflow(id, text || "proposed workflow", options, phases);
+  }
 
   if (!text) {
     return {
@@ -206,6 +275,65 @@ async function runProductAgentBody(
     detail: `unbound steps=${unboundGraph.steps.length} · ${intent.tasks.join(" → ")}`,
   });
 
+  // P0-2: explicit OS mismatch in utterance → unsupported (never succeed via host-only Action)
+  const osMismatch = platformRequestUnsupported(text);
+  if (osMismatch) {
+    const need = buildCapabilityNeedHint(text);
+    const evidenceId = await recordCapabilityMiss({
+      utterance: text,
+      actionId: null,
+      actionVersion: null,
+      deployment: "missing",
+      reason: osMismatch.message,
+      capabilityNeed: {
+        goal: need.goal,
+        tasks: need.tasks,
+        needs: need.needs,
+        preferredRoles: need.preferredRoles,
+        suggestedResource: need.suggestedResource,
+      },
+    });
+    phases.push({
+      id: "discover",
+      label: "Hub 검색",
+      status: "failed",
+      detail: `unsupported_runtime requested=${osMismatch.requested} host=${osMismatch.host}`,
+    });
+    for (const phase of [
+      ["compose", "조합"],
+      ["schema", "Schema"],
+      ["permission", "권한"],
+      ["execute", "실행"],
+      ["verify", "검증"],
+      ["outcome", "결과"],
+    ] as const) {
+      phases.push({ id: phase[0], label: phase[1], status: "skipped", detail: "OS Runtime 미지원" });
+    }
+    return {
+      id,
+      utterance: text,
+      status: "failed",
+      dataMode: "none",
+      phases,
+      plan: [],
+      executions: [],
+      artifacts: [],
+      evidenceIds: [evidenceId],
+      spineEntered: true,
+      spineContextEventId: spine.contextEventId,
+      intentPlan: intentPlanSnapshot,
+      replanCount: 0,
+      capabilityNeed: {
+        goal: need.goal,
+        tasks: need.tasks,
+        needs: need.needs,
+        preferredRoles: need.preferredRoles,
+        suggestedResource: need.suggestedResource,
+      },
+      message: osMismatch.message,
+    };
+  }
+
   let dataPool: ProductAgentRun["dataPool"];
   if (utteranceNeedsDataPool(text)) {
     const entityName = extractEntityHint(text) ?? undefined;
@@ -294,10 +422,47 @@ async function runProductAgentBody(
     detail: `source=${resourceDiscovery.source} hits=${resourceDiscovery.hits.length}`,
   });
 
-  const hits = await discoverHubActions(text);
+  let hits = await discoverHubActions(text);
   const inactive = await discoverInactiveActions(text);
   const blockedCapability =
     inactive[0] && (!hits[0] || inactive[0].score > hits[0].score) ? inactive[0] : null;
+  let trustedAcquisition: ProductAgentRun["trustedAcquisition"] | null = null;
+  if (!blockedCapability) {
+    const { tryTrustedAcquisition, shouldAttemptAcquisition, preferTrustedHits, syncPublishedDrawingPlan } =
+      await import("@/lib/action-platform/trusted-acquisition");
+    const synced = await syncPublishedDrawingPlan(text);
+    if (!synced.ok) {
+      trustedAcquisition = {
+        decision: "rejected",
+        executorId: "windows_pointer_v1",
+        actionId: null,
+        packageState: "rejected",
+        taskCompleted: false,
+        message: synced.reason,
+        liveAssertions: "not_run",
+      };
+      hits = [];
+    } else if (shouldAttemptAcquisition(text, hits)) {
+      trustedAcquisition = await tryTrustedAcquisition(text);
+      if (trustedAcquisition.decision === "published" || trustedAcquisition.decision === "already_published") {
+        hits = await discoverHubActions(text);
+        phases.push({
+          id: "acquire",
+          label: "Action 패키지",
+          status: hits.length > 0 ? "done" : "failed",
+          detail: `${trustedAcquisition.actionId} · ${trustedAcquisition.packageState} · 작업 완료 아님`,
+        });
+      } else {
+        phases.push({
+          id: "acquire",
+          label: "Action 패키지",
+          status: "failed",
+          detail: trustedAcquisition.message,
+        });
+      }
+    }
+    hits = preferTrustedHits(text, hits);
+  }
   if (hits.length === 0 || blockedCapability) {
     const hasVerifiedFacts =
       (dataPool?.facts.length ?? 0) > 0 || (dataPool?.derived.length ?? 0) > 0;
@@ -417,7 +582,13 @@ async function runProductAgentBody(
         preferredRoles: need.preferredRoles,
         suggestedResource: need.suggestedResource,
       },
-      message,
+      trustedAcquisition: trustedAcquisition ?? undefined,
+      taskProgress: taskProgressFor({
+        status: "failed",
+        trustedAcquisition: trustedAcquisition ?? undefined,
+        executions: [],
+      }),
+      message: trustedAcquisition ? `${message} ${trustedAcquisition.message}` : message,
     };
   }
 
@@ -451,26 +622,144 @@ async function runProductAgentBody(
         actionHits: hits,
         resourceHits: resourceDiscovery.hits,
         discoverySource,
+        intent,
       }),
       hits,
     ),
     intent,
   );
 
+  const boundActions = composition.steps.filter(
+    (s) => s.resourceType === "action" && s.bindingStatus === "bound",
+  );
   phases.push({
     id: "compose",
     label: "Composition",
-    status: composition.steps.some((s) => s.resourceType === "action" && s.bindingStatus === "bound")
-      ? "done"
-      : "failed",
-    detail: composition.steps
-      .map((s) =>
-        s.resourceVersion
-          ? `${s.resourceId}@${s.resourceVersion}[g${s.parallelGroup}]`
-          : `${s.stepId}[g${s.parallelGroup}]`,
-      )
-      .join(" → "),
+    status: boundActions.length > 0 ? "done" : "failed",
+    detail:
+      boundActions.length > 0
+        ? composition.steps
+            .map((s) =>
+              s.resourceVersion
+                ? `${s.resourceId}@${s.resourceVersion}[g${s.parallelGroup}]`
+                : `${s.stepId}[g${s.parallelGroup}]`,
+            )
+            .join(" → ")
+        : "Need-bound Composition empty — unrelated Actions removed",
   });
+
+  if (boundActions.length === 0) {
+    const { tryTrustedAcquisition } = await import("@/lib/action-platform/trusted-acquisition");
+    trustedAcquisition = await tryTrustedAcquisition(text);
+    if (trustedAcquisition.decision === "published" || trustedAcquisition.decision === "already_published") {
+      const rebound = await discoverHubActions(text);
+      if (rebound.length > 0) {
+        composition = annotatePlanWithIntent(
+          stampResourceVersions(
+            await composeFromDiscovery({
+              utterance: text,
+              actionHits: rebound,
+              resourceHits: resourceDiscovery.hits,
+              discoverySource: "action_registry",
+              intent,
+            }),
+            rebound,
+          ),
+          intent,
+        );
+        phases.push({
+          id: "acquire",
+          label: "Action 패키지",
+          status: "done",
+          detail: `${trustedAcquisition.actionId} · ${trustedAcquisition.packageState} · 작업 완료 아님`,
+        });
+      }
+    } else {
+      phases.push({
+        id: "acquire",
+        label: "Action 패키지",
+        status: "failed",
+        detail: trustedAcquisition.message,
+      });
+    }
+  }
+
+  const boundAfter = composition.steps.filter((s) => s.resourceType === "action" && s.bindingStatus === "bound");
+  if (boundAfter.length === 0) {
+    const need = buildCapabilityNeedHint(text);
+    const evidenceId = await recordCapabilityMiss({
+      utterance: text,
+      actionId: null,
+      actionVersion: null,
+      deployment: "missing",
+      reason: need.messageKo,
+      capabilityNeed: {
+        goal: need.goal,
+        tasks: need.tasks,
+        needs: need.needs,
+        preferredRoles: need.preferredRoles,
+        suggestedResource: need.suggestedResource,
+      },
+    });
+    for (const phase of [
+      ["schema", "Schema"],
+      ["permission", "권한"],
+      ["execute", "실행"],
+      ["verify", "검증"],
+      ["outcome", "결과"],
+    ] as const) {
+      phases.push({ id: phase[0], label: phase[1], status: "skipped", detail: "Composition 거부" });
+    }
+    return {
+      id,
+      utterance: text,
+      status: "failed",
+      dataMode: "none",
+      phases,
+      plan: [],
+      executions: [],
+      artifacts: [],
+      evidenceIds: [evidenceId],
+      dataPool,
+      spineEntered: true,
+      spineContextEventId: spine.contextEventId,
+      intentPlan: intentPlanSnapshot,
+      replanCount: 0,
+      capabilityNeed: {
+        goal: need.goal,
+        tasks: need.tasks,
+        needs: need.needs,
+        preferredRoles: need.preferredRoles,
+        suggestedResource: need.suggestedResource,
+      },
+      trustedAcquisition: trustedAcquisition ?? undefined,
+      taskProgress: taskProgressFor({
+        status: "failed",
+        trustedAcquisition: trustedAcquisition ?? undefined,
+        executions: [],
+      }),
+      message: trustedAcquisition ? `${need.messageKo} ${trustedAcquisition.message}` : need.messageKo,
+    };
+  }
+
+  if (!trustedAcquisition) {
+    const owned = hits.find(
+      (hit) =>
+        hit.action.metadata.creatorId === "trusted-acquisition" &&
+        boundAfter.some((step) => step.resourceId === hit.action.id),
+    );
+    if (owned) {
+      trustedAcquisition = {
+        decision: "reuse",
+        executorId: owned.action.metadata.executorId ?? null,
+        actionId: owned.action.id,
+        packageState: "published",
+        taskCompleted: false,
+        message: `이미 등록된 ${owned.action.id}를 그대로 씁니다. 패키지를 다시 만들지 않습니다.`,
+        liveAssertions: "not_run",
+      };
+    }
+  }
 
   const destructivePending = composition.steps.find(
     (s) => s.permission.destructive && options.confirmDestructive !== true,
@@ -529,6 +818,9 @@ async function runProductAgentBody(
     dryRun: options.dryRun,
     allowRealShutdown: options.allowRealShutdown,
     allowRealDesktop: options.allowRealDesktop,
+    allowRealFiles: options.allowRealFiles ?? options.allowRealDesktop,
+    allowRealInstall: options.allowRealInstall,
+    confirmSoftwareInstall: options.confirmSoftwareInstall,
   };
 
   let ran = await executeCompositionPlan(composition, execOptions);
@@ -543,8 +835,10 @@ async function runProductAgentBody(
     for (const step of composition.steps) {
       if (step.resourceType === "action" && step.resourceId) failedIds.add(step.resourceId);
     }
-    const rediscovered = (await discoverHubActions(text, 12)).filter(
-      (hit) => !failedIds.has(hit.action.id),
+    const { preferTrustedHits } = await import("@/lib/action-platform/trusted-acquisition");
+    const rediscovered = preferTrustedHits(
+      text,
+      (await discoverHubActions(text, 12)).filter((hit) => !failedIds.has(hit.action.id)),
     );
     if (rediscovered.length > 0) {
       replanCount = 1;
@@ -555,6 +849,7 @@ async function runProductAgentBody(
             actionHits: rediscovered,
             resourceHits: resourceDiscovery.hits,
             discoverySource,
+            intent,
           }),
           rediscovered,
         ),
@@ -678,16 +973,150 @@ async function runProductAgentBody(
     spineContextEventId: spine.contextEventId,
     intentPlan: intentPlanSnapshot,
     replanCount,
+    trustedAcquisition: trustedAcquisition ?? undefined,
+    taskProgress: taskProgressFor({
+      status: ran.blocked ? "failed" : "succeeded",
+      trustedAcquisition: trustedAcquisition ?? undefined,
+      executions: ran.executions,
+    }),
     composition: {
       planId: composition.planId,
       discoverySource: composition.discoverySource,
       stepCount: composition.steps.length,
       evidenceId: ran.evidence.id,
       validationErrors: ran.validationErrors,
+      workflow: ran.workflow
+        ? {
+            workflowId: ran.workflow.workflowId,
+            status: ran.workflow.status,
+            executionMode: ran.workflow.executionMode,
+            nodes: ran.workflow.nodes.map((n) => ({
+              stepId: n.stepId,
+              actionId: n.actionId,
+              status: n.status,
+              attempts: n.attempts,
+            })),
+          }
+        : undefined,
     },
     message: ran.blocked
       ? `Hub Action Runtime 검증 실패 — ${ran.executions.map((e) => e.failureReason).filter(Boolean).join("; ") || "완료로 처리하지 않았습니다."}`
       : shutdownMessage ??
         `${composition.notes.filter((note) => !note.startsWith("Agent는") && !note.startsWith("Composition")).join(" ")} Hub Discovery → Composition → Runtime. (${dataMode}) evidence=${ran.evidence.id}`,
+  };
+}
+
+async function runProposedWorkflow(
+  id: string,
+  utterance: string,
+  options: ProductAgentOptions,
+  phases: Phase[],
+): Promise<ProductAgentRun> {
+  const nodes = options.proposedWorkflow ?? [];
+  const manifests = new Map<string, Awaited<ReturnType<typeof getExecutableAction>>>();
+  for (const node of nodes) {
+    if (manifests.has(node.actionId)) continue;
+    manifests.set(node.actionId, await getExecutableAction(node.actionId));
+  }
+  const known = new Map(
+    [...manifests.entries()].flatMap(([actionId, manifest]) => (manifest ? [[actionId, manifest] as const] : [])),
+  );
+  const planId =
+    options.proposedPlanId ??
+    `plan_proposed_${id.replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`;
+  const built = planFromProposedWorkflow({
+    planId,
+    utterance,
+    nodes,
+    manifests: known,
+  });
+  phases.push({
+    id: "validate",
+    label: "워크플로 검증",
+    status: built.ok ? "done" : "failed",
+    detail: built.ok ? `${nodes.length} nodes` : built.errors.join("; "),
+  });
+  if (!built.ok) {
+    return {
+      id,
+      utterance,
+      status: "failed",
+      dataMode: "none",
+      phases,
+      plan: [],
+      executions: [],
+      artifacts: [],
+      evidenceIds: [],
+      spineEntered: true,
+      limitations: ["proposed workflow rejected before handlers"],
+      message: built.errors.join("; "),
+    };
+  }
+  const ran = await executeCompositionPlan(built.plan, {
+    actorId: options.actorId ?? "guest",
+    dryRun: options.dryRun !== false,
+    confirmDestructive: options.confirmDestructive,
+    allowRealShutdown: options.allowRealShutdown,
+    allowRealDesktop: options.allowRealDesktop,
+    allowRealFiles: options.allowRealFiles,
+    allowRealInstall: options.allowRealInstall,
+    confirmSoftwareInstall: options.confirmSoftwareInstall,
+  });
+  const modes = new Set(ran.executions.map((execution) => execution.dataMode));
+  const dataMode = modes.size === 0 ? "none" : modes.size > 1 ? "mixed" : [...modes][0]!;
+  phases.push({
+    id: "runtime",
+    label: "실행",
+    status: ran.blocked ? "failed" : "done",
+    detail: ran.message,
+  });
+  return {
+    id,
+    utterance,
+    status: ran.blocked ? "failed" : "succeeded",
+    dataMode,
+    phases,
+    plan: built.plan.steps.map((step) => ({
+      actionId: step.resourceId,
+      name: step.title,
+      reason: step.reason,
+    })),
+    executions: ran.executions.map((execution) => ({
+      id: execution.id,
+      actionId: execution.actionId,
+      status: execution.status,
+      outcome: execution.outcome,
+      verified: execution.verified,
+      dataMode: execution.dataMode,
+      output: execution.output,
+      checks: execution.checks,
+      evidenceId: execution.evidenceId,
+      failureReason: execution.failureReason,
+    })),
+    artifacts: ran.artifacts,
+    evidenceIds: ran.evidence?.id ? [ran.evidence.id] : [],
+    spineEntered: true,
+    limitations: ["proposed workflow uses registry permissions"],
+    composition: {
+      planId: built.plan.planId,
+      discoverySource: built.plan.discoverySource,
+      stepCount: built.plan.steps.length,
+      evidenceId: ran.evidence?.id ?? "",
+      validationErrors: ran.validationErrors,
+      workflow: ran.workflow
+        ? {
+            workflowId: ran.workflow.workflowId,
+            status: ran.workflow.status,
+            executionMode: ran.workflow.executionMode,
+            nodes: ran.workflow.nodes.map((node) => ({
+              stepId: node.stepId,
+              actionId: node.actionId,
+              status: node.status,
+              attempts: node.attempts,
+            })),
+          }
+        : undefined,
+    },
+    message: ran.blocked ? ran.message : `proposed workflow ${built.plan.planId}`,
   };
 }

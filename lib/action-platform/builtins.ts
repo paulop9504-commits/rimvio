@@ -132,9 +132,16 @@ export const BUILTIN_ACTIONS: ActionManifest[] = [
         requiresConfirmation: true,
       },
     ],
+    platforms: ["windows"],
     runtimeRequirements: { adapter: "windows-local", network: false },
     verification: { rules: ["runtime_accepted", "output_schema"] },
     recovery: { strategy: "cancel_before_execute", maxAttempts: 1 },
+    executionPolicy: {
+      idempotency: "non_idempotent",
+      retryPolicy: "user_approval_required",
+      sideEffectLevel: "external",
+      executionGuarantee: "at_most_once",
+    },
     evidence: { required: ["runtime_result", "output_schema", "data_mode"] },
     dependencies: [],
     metadata: {

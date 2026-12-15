@@ -53,6 +53,24 @@ export { runProductAgent } from "@/lib/action-platform/agent";
 export type { ProductAgentOptions } from "@/lib/action-platform/agent";
 export { buildCapabilityNeedHint } from "@/lib/action-platform/capability-miss";
 export type { CapabilityNeedHint } from "@/lib/action-platform/capability-miss";
+export {
+  filterHitsByNeedGate,
+  actionSatisfiesIntentNeeds,
+  platformRequestUnsupported,
+  utteranceMentionsPaintApp,
+  requestedPlatformFromUtterance,
+} from "@/lib/action-platform/need-gate";
+export { deriveExecutionHonesty, withExecutionHonesty } from "@/lib/action-platform/execution-honesty";
+export type { AgentExecutionHonesty, AgentExecutionMode } from "@/lib/action-platform/execution-honesty";
+export {
+  buildDesktopExecutionContract,
+  withDesktopExecutionContract,
+} from "@/lib/action-platform/desktop-execution-contract";
+export type {
+  DesktopExecutionContract,
+  DesktopExecutionMode,
+  DesktopOperationStatus,
+} from "@/lib/action-platform/desktop-execution-contract";
 export { scoreSchemaAgainstIntent, scoreProducerConsumerSchema } from "@/lib/action-platform/discovery-schema";
 export {
   FILE_WRITE_ACTION_ID,
@@ -64,7 +82,57 @@ export {
   CODE_SANDBOX_ACTION_ID,
   buildCodeSandboxManifest,
   installCodeSandboxHubPackage,
+  MACOS_LOCAL_PROBE_ACTION_ID,
+  buildMacosLocalProbeManifest,
+  installMacosLocalProbeHubPackage,
+  CSV_MERGE_XLSX_ACTION_ID,
+  buildCsvMergeXlsxManifest,
+  installCsvMergeXlsxHubPackage,
+  SOFTWARE_DISCOVER_INSTALL_ACTION_ID,
+  buildSoftwareDiscoverInstallManifest,
+  installSoftwareDiscoverInstallHubPackage,
+  CAPABILITY_RESOLVE_ACTION_ID,
+  buildCapabilityResolveManifest,
+  installCapabilityResolveHubPackage,
 } from "@/lib/action-platform/hub-packages";
+export {
+  detectCapabilityGap,
+  gapStatusLabel,
+} from "@/lib/action-platform/capability-acquisition/gap";
+export { resolveCapabilityAcquisition } from "@/lib/action-platform/capability-acquisition/resolve";
+export {
+  decideAcquisition,
+  classifyGap,
+  planCapabilityAcquisition,
+  evaluateCandidate,
+} from "@/lib/action-platform/capability-acquisition/engine";
+export type {
+  CapabilityGapStatus,
+  CapabilityAcquisitionResult,
+  ActionTrustLevel,
+} from "@/lib/action-platform/capability-acquisition/types";
+export {
+  discoverSoftwareCandidates,
+  detectSoftwareCategory,
+  assertSafeDownloadUrl,
+} from "@/lib/action-platform/software/discover";
+export { verifySoftwareCandidate } from "@/lib/action-platform/software/verify";
+export { detectInstalledSoftware } from "@/lib/action-platform/software/detect";
+export { searchWebSoftware, listConfiguredSoftwareProviders } from "@/lib/action-platform/software/providers";
+export {
+  runSoftwareAcquisition,
+  resolveSoftwareAcquireMode,
+} from "@/lib/action-platform/software/pipeline";
+export { seedCuratedSoftwareRegistry, publishSoftware } from "@/lib/action-platform/software/registry";
+export {
+  resolveHostPlatform,
+  actionSupportsHostPlatform,
+  assertActionPlatformCompatible,
+  resolveActionPlatforms,
+  getMacosLocalAdapter,
+  createMacosLocalAdapter,
+  resolveSafePath,
+} from "@/lib/action-platform/os-local";
 export {
   runCodeSandbox,
   assertSandboxSource,
@@ -74,7 +142,20 @@ export {
   runWindowsPaint,
   buildPaintBmp,
   buildPaintSvg,
+  buildBlankPaintBmp,
 } from "@/lib/action-platform/windows-paint";
+export {
+  interactDrawInPaint,
+  verifyPaintBmpArtifact,
+} from "@/lib/action-platform/windows-ui-interact";
+export {
+  resolveCsvMergeMode,
+  runCsvMergeXlsx,
+  parseCsv,
+  verifyMergedXlsx,
+  defaultCsvMergeWorkRoot,
+} from "@/lib/action-platform/csv-merge-xlsx";
+export { buildXlsx, readXlsxTable } from "@/lib/action-platform/xlsx";
 export {
   parseIntent,
   discoverHubActions,

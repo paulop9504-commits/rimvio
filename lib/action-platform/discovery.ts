@@ -1,4 +1,5 @@
 import { inferActionRole, preferredRolesForUtterance } from "@/lib/action-platform/action-role";
+import { isSpecificPlanPhrase } from "@/lib/action-platform/drawing-plan";
 import {
   buildDiscoveryDocument,
   cosineSimilarity,
@@ -81,7 +82,17 @@ export function parseIntent(utterance: string): IntentPlan {
     outputs.push("price_table");
     successCriteria.push("price_comparison_artifact");
   }
-  if (/엑셀|excel|xlsx|보고서|리포트/.test(utterance)) {
+  // Phase 2.3 — CSV folder merge → Excel (before bare xlsx so needs include csv_merge)
+  if (
+    /\bcsv\b|씨에스브이/i.test(utterance) &&
+    /(합치|병합|merge|통합|모아|폴더)/i.test(utterance) &&
+    /(엑셀|excel|xlsx|보고서|리포트)/i.test(utterance)
+  ) {
+    tasks.push("CSV 병합 후 Excel 보고서 생성");
+    needs.push("csv_merge", "xlsx", "office", "file");
+    outputs.push("xlsx");
+    successCriteria.push("csv_merged_xlsx_verified");
+  } else if (/엑셀|excel|xlsx|보고서|리포트/.test(utterance)) {
     tasks.push("표·보고서 산출물 생성");
     needs.push("xlsx", "office");
     outputs.push("xlsx");
@@ -104,11 +115,9 @@ export function parseIntent(utterance: string): IntentPlan {
     outputs.push("analysis");
     successCriteria.push("sandbox_result_accepted");
   }
-  // Desktop drawing capability Need — never invent paint.draw_rocket Action id.
-  if (
-    /그림판|microsoft\s*paint|\bpaint\b/i.test(utterance) ||
-    (/로켓|rocket/i.test(utterance) && /그려|draw|그림/i.test(utterance))
-  ) {
+  // Desktop drawing Need — only when Paint/mspaint is explicitly named (P0-3).
+  // "화성에 로켓 그려줘" must NOT invent desktop_drawing → windows paint success.
+  if (/그림판|microsoft\s*paint|\bmspaint\b|\bpaint\b/i.test(utterance)) {
     tasks.push("데스크톱 드로잉 능력으로 이미지 생성");
     needs.push("desktop_drawing", "interact");
     outputs.push("image");
@@ -117,6 +126,12 @@ export function parseIntent(utterance: string): IntentPlan {
     if (/로켓|rocket/i.test(utterance)) constraints.subject = "rocket";
     if (/바탕\s*화면|desktop/i.test(utterance)) constraints.save_location = "desktop";
     successCriteria.push("desktop_drawing_capability_bound", "image_artifact_verified");
+  } else if (/로켓|rocket/i.test(utterance) && /그려|draw|그림/i.test(utterance)) {
+    // Creative draw without Paint app → capability miss path (no windows-local paint bind)
+    tasks.push("일러스트/드로잉 능력 찾기");
+    needs.push("illustration", "creative_drawing");
+    outputs.push("image");
+    successCriteria.push("illustration_capability_bound");
   }
   if (isShutdownUtterance(utterance)) {
     tasks.push("Windows 시스템 종료");
@@ -124,6 +139,36 @@ export function parseIntent(utterance: string): IntentPlan {
     outputs.push("shutdown_ack");
     constraints.destructive = "true";
     successCriteria.push("shutdown_accepted_or_dry_run");
+  }
+  if (/macos\s*local|macos-local|mac\s*local\s*runtime|맥\s*로컬\s*런타임/i.test(utterance)) {
+    tasks.push("macOS Local Runtime 프로브");
+    needs.push("macos_local", "desktop");
+    outputs.push("runtime_status");
+    successCriteria.push("macos_local_probe_bound");
+  }
+  // Phase 2.5 — PDF merge / capability acquisition
+  if (/\bpdf\b|피디에프/i.test(utterance) && /(합치|병합|merge|합쳐)/i.test(utterance)) {
+    tasks.push("PDF 병합 Capability 확보·실행");
+    needs.push("pdf_merge", "document", "capability_resolve");
+    outputs.push("pdf");
+    successCriteria.push("pdf_merged_or_capability_resolved");
+  }
+  // Phase 2.4 — software discovery / safe install (curated catalog; not arbitrary web install)
+  if (
+    /(프로그램|소프트웨어|software).{0,16}(설치|install|다운로드)/i.test(utterance) ||
+    /(설치|install).{0,16}(프로그램|소프트웨어|software)/i.test(utterance) ||
+    /(없어서|없는데).{0,32}(설치|찾아서\s*설치)/i.test(utterance) ||
+    /무료\s*프로그램\s*찾아서\s*설치/i.test(utterance) ||
+    /(영상|이미지|pdf|압축|3d).{0,12}(편집\s*)?프로그램.{0,12}(설치|없)/i.test(utterance)
+  ) {
+    tasks.push("필요 소프트웨어 탐색·안전 설치");
+    needs.push("software_acquire", "install");
+    if (/영상|비디오|video/i.test(utterance)) needs.push("video_edit");
+    if (/이미지|사진|image|photo/i.test(utterance)) needs.push("image_edit");
+    if (/\bpdf\b/i.test(utterance)) needs.push("pdf");
+    if (/압축|zip|archive/i.test(utterance)) needs.push("archive");
+    outputs.push("software_install_ack");
+    successCriteria.push("software_candidate_or_install_verified");
   }
   if (tasks.length === 0) {
     tasks.push("요청에 맞는 Hub 능력 찾기");
@@ -204,6 +249,14 @@ function rankCatalog(
       synonyms: action.metadata.discoverySynonyms,
     });
     const hay = doc.text.toLowerCase();
+    for (const phrase of action.metadata.discoverySynonyms ?? []) {
+      if (!isSpecificPlanPhrase(phrase)) continue;
+      if (utterance.toLowerCase().includes(phrase.trim().toLowerCase())) {
+        score += 25;
+        reasons.push(`synonym:${phrase.trim()}`);
+        break;
+      }
+    }
 
     // --- tags (primary Hub routing signal) ---
     const overlap = tagOverlapScore(
@@ -285,6 +338,53 @@ function rankCatalog(
       reasons.push("capability:xlsx");
     }
     if (
+      intent.needs.includes("csv_merge") &&
+      (tags.includes("csv") ||
+        tags.includes("merge") ||
+        action.intent.includes("csv_merge") ||
+        action.id.includes("csv-merge"))
+    ) {
+      score += 14;
+      reasons.push("need:csv_merge");
+    }
+    if (
+      /\bcsv\b/i.test(utterance) &&
+      /(합치|병합|merge|통합)/i.test(utterance) &&
+      (tags.includes("csv") || tags.includes("merge"))
+    ) {
+      score += 10;
+      reasons.push("capability:csv_merge");
+    }
+    if (
+      intent.needs.includes("software_acquire") &&
+      (tags.includes("software") ||
+        tags.includes("install") ||
+        tags.includes("winget") ||
+        action.intent.includes("software_acquire"))
+    ) {
+      score += 16;
+      reasons.push("need:software_acquire");
+    }
+    if (
+      intent.needs.includes("pdf_merge") &&
+      (tags.includes("pdf") ||
+        tags.includes("capability") ||
+        action.intent.includes("pdf_merge") ||
+        action.intent.includes("capability_resolve") ||
+        action.id.includes("pdf-merge") ||
+        action.id === "capability.resolve")
+    ) {
+      score += 15;
+      reasons.push("need:pdf_merge");
+    }
+    if (
+      intent.needs.includes("capability_resolve") &&
+      (tags.includes("capability") || action.intent.includes("capability_resolve"))
+    ) {
+      score += 10;
+      reasons.push("need:capability_resolve");
+    }
+    if (
       /글자\s*수|단어\s*수|문장\s*수|텍스트/.test(utterance) &&
       (tags.includes("text") || tags.includes("stats") || tags.includes("analysis"))
     ) {
@@ -308,6 +408,15 @@ function rankCatalog(
         action.intent.includes("desktop_drawing") ||
         action.intent.includes("desktop");
       if (!desktopHit) continue;
+    }
+    if (intent.needs.includes("macos_local")) {
+      const macHit =
+        tags.includes("macos") ||
+        action.runtimeRequirements.adapter === "macos-local" ||
+        action.intent.includes("macos_local");
+      if (!macHit) continue;
+      score += 12;
+      reasons.push("need:macos_local");
     }
     if (intent.needs.includes("code_sandbox")) {
       const codeHit =
@@ -342,7 +451,12 @@ function rankCatalog(
 
 /** Hub Action Discovery — published Registry entries only. Never Studio files. */
 export async function discoverHubActions(utterance: string, limit = 8): Promise<DiscoveryHit[]> {
-  return rankCatalog(utterance, await listExecutableActions(), limit, "published");
+  const { actionSupportsHostPlatform } = await import("@/lib/action-platform/os-local/platforms");
+  const { filterHitsByNeedGate } = await import("@/lib/action-platform/need-gate");
+  const catalog = (await listExecutableActions()).filter((action) => actionSupportsHostPlatform(action));
+  const ranked = rankCatalog(utterance, catalog, Math.max(limit * 2, 12), "published");
+  const intent = parseIntent(utterance);
+  return filterHitsByNeedGate(utterance, intent, ranked).slice(0, limit);
 }
 
 /** Inactive Hub entries (disabled / deleted) — explanation only, never executable. */

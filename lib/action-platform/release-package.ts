@@ -13,6 +13,7 @@ import { ensureDir, platformRoot, readJson, safeSegment, writeJson } from "@/lib
 import type { ActionManifest, ReleasePackage } from "@/lib/action-platform/types";
 import { validateActionManifest } from "@/lib/action-platform/validate";
 import { guidelineIssues } from "@/lib/action-platform/guideline";
+import { packageFileRejected } from "@/lib/action-platform/action-package";
 
 export type HubHandlerSpec = {
   specVersion: "1";
@@ -51,6 +52,10 @@ export async function validateReleaseBundle(
   bundleFiles: Array<{ path: string; contents: string }>,
 ): Promise<{ ok: true } | { ok: false; errors: string[] }> {
   const errors: string[] = [];
+  for (const file of bundleFiles) {
+    const rejected = packageFileRejected(file.path, file.contents);
+    if (rejected) errors.push(rejected);
+  }
   const parsed = validateActionManifest(manifest);
   if (!parsed.ok) errors.push(...parsed.errors);
   errors.push(...guidelineIssues(manifest));
@@ -107,7 +112,7 @@ export async function publishReleasePackage(input: PublishReleaseInput): Promise
   const allowed = new Set([
     "action.json",
     "handler.json",
-    "handler.ts",
+    "plan.json",
     "test.json",
     "verification.json",
     "README.md",

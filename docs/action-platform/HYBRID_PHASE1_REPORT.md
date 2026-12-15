@@ -3,6 +3,8 @@
 **Date:** 2026-12-14  
 **Goal:** SaaS + Windows Desktop share one product without discarding existing code.
 
+> **Cross-platform follow-up:** Phase 0–1 (macOS Electron targets + architecture) — [`CROSS_PLATFORM_PHASE0_1.md`](./CROSS_PLATFORM_PHASE0_1.md) · SSOT [`HYBRID_PLATFORM.md`](./HYBRID_PLATFORM.md).
+
 ## Implemented
 
 | Item | Detail |

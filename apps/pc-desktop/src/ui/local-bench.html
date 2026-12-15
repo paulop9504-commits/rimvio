@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Rimvio 로컬 실험</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: "Segoe UI", sans-serif;
+        background: #f5f5f7;
+        color: #1d1d1f;
+      }
+      main { max-width: 720px; margin: 48px auto; padding: 0 20px 40px; }
+      h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.03em; margin: 0 0 8px; }
+      p { color: #6e6e73; line-height: 1.5; }
+      label.real {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 4px 0 0;
+        font-size: 14px;
+      }
+      form { display: flex; gap: 8px; margin: 20px 0; }
+      input {
+        flex: 1;
+        border: 0;
+        border-radius: 12px;
+        padding: 14px 16px;
+        font-size: 16px;
+        background: #fff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+      }
+      button {
+        border: 0;
+        border-radius: 12px;
+        padding: 0 18px;
+        background: #111;
+        color: #fff;
+        font-size: 15px;
+      }
+      button:disabled { opacity: 0.5; }
+      pre {
+        white-space: pre-wrap;
+        background: #fff;
+        border-radius: 16px;
+        padding: 16px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>로컬 실험</h1>
+      <p>이 창은 Vercel과 Supabase 없이 이 PC의 파일만 사용합니다. 아래를 켜면 그림판을 실제로 열고, 설치 요청은 카탈로그에 있는 프로그램만 winget으로 진행합니다. UAC 창은 그대로 나옵니다. 끄면 Dry-run입니다.</p>
+      <form id="bench-form">
+        <input id="utterance" maxlength="400" placeholder="해보고 싶은 일을 적으세요" />
+        <button type="submit" id="run">실행</button>
+      </form>
+      <label class="real"><input id="real" type="checkbox" checked /> 이 PC에서 실제로 실행</label>
+      <pre id="out">아직 실행하지 않았습니다.</pre>
+    </main>
+    <script src="./local-bench.js"></script>
+  </body>
+</html>

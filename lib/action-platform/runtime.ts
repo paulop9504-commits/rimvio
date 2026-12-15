@@ -23,6 +23,7 @@ import { validateActionInput } from "@/lib/action-platform/validate";
 import { resolveShutdownMode, runWindowsShutdown } from "@/lib/action-platform/windows-shutdown";
 import { buildXlsx } from "@/lib/action-platform/xlsx";
 import { recordUsage } from "@/lib/action-platform/usage";
+import { allowsInProcessRetry } from "@/lib/resource-composition/workflow-contract";
 
 export type ExecuteOptions = {
   actorId?: string;
@@ -36,6 +37,10 @@ export type ExecuteOptions = {
   allowRealShutdown?: boolean;
   /** Real mspaint OS interact — needs allowRealDesktop + RIMVIO_ALLOW_REAL_DESKTOP=1. */
   allowRealDesktop?: boolean;
+  /** Real allowlisted file write (CSV→xlsx) — needs allowRealFiles + RIMVIO_ALLOW_REAL_FILES|DESKTOP=1. */
+  allowRealFiles?: boolean;
+  /** Real software install (winget) — needs allowRealInstall + RIMVIO_ALLOW_REAL_INSTALL=1. */
+  allowRealInstall?: boolean;
   injectFailureOnce?: boolean;
   recordUsage?: boolean;
   /** Soft timeout for fixture/runOnce work. Default 30_000. */
@@ -314,8 +319,16 @@ async function runOnce(
               : "handler did not set accepted=true",
         });
       }
+      // Prefer handler dataMode (e.g. paint live after UI Interact); dry-run never live
+      const handlerMode = result.output.dataMode;
+      const dataMode =
+        result.output.dryRun === true
+          ? "fixture"
+          : handlerMode === "live" || handlerMode === "fixture"
+            ? handlerMode
+            : manifest.metadata.dataMode;
       return {
-        output: { ...result.output, dataMode: manifest.metadata.dataMode },
+        output: { ...result.output, dataMode },
         logs,
         checks,
         artifact: null,
@@ -419,7 +432,8 @@ async function runOnce(
         command: result.command,
         dryRun: result.dryRun,
         machinePoweredOff: result.machinePoweredOff,
-        dataMode: manifest.metadata.dataMode,
+        // P0-4: dry-run must never report live dataMode
+        dataMode: result.dryRun ? "fixture" : manifest.metadata.dataMode,
       };
       logs.push(`${step.id}: ${result.status} · ${result.message}`);
       return {
@@ -566,6 +580,9 @@ export function authorizeAction(
   }
   if (adapter === "windows-local") {
     return { ok: true, reason: "windows-local non-destructive (Interact dry-run / registered handler)." };
+  }
+  if (adapter === "macos-local") {
+    return { ok: true, reason: "macos-local allowlisted FS/app (Accessibility UI Automation not claimed)." };
   }
 
   if (!options.approvedNetwork) {
@@ -727,7 +744,10 @@ export async function executeAction(
 ): Promise<ExecutionRecord> {
   runtimeDispatchCount += 1;
   const createdAt = new Date().toISOString();
-  const timeoutMs = options.timeoutMs ?? 30_000;
+  const declaredTimeout = manifest.executionPolicy?.timeoutMs;
+  const timeoutMs =
+    options.timeoutMs ??
+    (typeof declaredTimeout === "number" && declaredTimeout >= 1_000 ? declaredTimeout : 30_000);
 
   if (options.idempotencyKey) {
     const prior = await readJson<{ executionId: string }>(
@@ -735,11 +755,27 @@ export async function executeAction(
     );
     if (prior?.executionId) {
       const existing = await readExecution(prior.executionId);
-      if (existing) return existing;
+      // Failed or unverified runs are not successful cache hits. Resume may retry.
+      if (existing && existing.verified && existing.outcome === "succeeded") return existing;
     }
   }
 
   const executionId = newId("exe");
+
+  const { assertActionPlatformCompatible } = await import("@/lib/action-platform/os-local/platforms");
+  const platformGate = assertActionPlatformCompatible(manifest);
+  if (!platformGate.ok) {
+    return buildFailedRecord(
+      manifest,
+      input,
+      options,
+      executionId,
+      createdAt,
+      [{ rule: "platform", passed: false, detail: platformGate.reason }],
+      [platformGate.reason],
+      platformGate.reason,
+    );
+  }
 
   const auth = authorizeAction(manifest, options);
   if (!auth.ok) {
@@ -789,6 +825,7 @@ export async function executeAction(
   let last: Awaited<ReturnType<typeof runOnce>> | null = null;
   const recoveryAttempts: ExecutionRecord["recoveryAttempts"] = [];
   let timeoutError: string | null = null;
+  let retryBlock: string | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
@@ -813,6 +850,12 @@ export async function executeAction(
     const verified = Boolean(last && last.checks.length > 0 && last.checks.every((check) => check.passed));
     if (verified) break;
     if (attempt < maxAttempts) {
+      const decision = allowsInProcessRetry(manifest);
+      if (!decision.allow) {
+        retryBlock = `in_process_retry_blocked:${decision.reason}`;
+        last?.logs.push(retryBlock);
+        break;
+      }
       recoveryAttempts.push({
         attempt,
         reason: last?.checks.find((check) => !check.passed)?.detail ?? timeoutError ?? "verification failed",
@@ -832,7 +875,9 @@ export async function executeAction(
   );
   const outcome = outcomeFromChecks(checks, ran);
   const verified = outcome === "succeeded";
-  const failureReason = verified ? null : failureReasonFrom(checks, last?.logs ?? []);
+  const failureReason = verified
+    ? null
+    : [failureReasonFrom(checks, last?.logs ?? []), retryBlock].filter(Boolean).join("; ");
   const evidenceId = newId("evd");
   const artifact = last?.artifact ?? null;
   const artifactSha256 = artifact ? createHash("sha256").update(artifact).digest("hex") : null;

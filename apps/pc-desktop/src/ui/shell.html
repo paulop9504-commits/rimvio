@@ -83,11 +83,24 @@
               </svg>
             </button>
           </form>
+          <div id="wf-detail" hidden>
+            <p id="wf-summary"></p>
+            <ol id="wf-nodes"></ol>
+          </div>
           <div class="status-row">
             <span class="chip" id="chip-pc">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16v10H4zM8 20h8"/></svg>
             <span class="chip-label" id="chip-pc-label">이 PC</span>
             </span>
+            <span class="chip" id="chip-runtime" title="OS Action Runtime">
+              <span class="chip-label" id="chip-runtime-label">Runtime…</span>
+            </span>
+            <span class="chip" id="wf-panel" title="Workflow">
+              <span class="chip-label" id="wf-panel-label">Workflow</span>
+            </span>
+            <button type="button" id="wf-pause" hidden>일시정지</button>
+            <button type="button" id="wf-resume" hidden>재개</button>
+            <button type="button" id="wf-cancel" hidden>취소</button>
             <span class="chip on" id="chip-guard">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>
               보호

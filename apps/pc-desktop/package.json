@@ -3,14 +3,17 @@
   "productName": "Rimvio",
   "version": "0.2.0",
   "private": true,
-  "description": "Rimvio Desktop — SaaS Studio + local PC Agent (hybrid)",
+  "description": "Rimvio Desktop — Windows + macOS Electron shell (hybrid; shared Agent Core)",
   "author": "Rimvio",
   "main": "src/main.cjs",
   "scripts": {
     "start": "electron .",
     "start:studio": "node scripts/start-studio.mjs",
     "bundle-agent": "npx esbuild ../local-agent/src/desktop-main.ts --bundle --platform=node --format=cjs --outfile=resources/agent.cjs --external:playwright",
-    "dist": "npm run bundle-agent && electron-builder --win nsis --publish never"
+    "dist": "npm run dist:win",
+    "dist:win": "npm run bundle-agent && electron-builder --win nsis --publish never",
+    "dist:mac": "npm run bundle-agent && electron-builder --mac dmg zip --x64 --arm64 --publish never",
+    "smoke:config": "node scripts/smoke-macos-config.cjs"
   },
   "dependencies": {
     "electron-updater": "^6.6.2"
@@ -58,6 +61,31 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Rimvio"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64", "x64"]
+        }
+      ],
+      "artifactName": "Rimvio-${version}-${arch}.${ext}",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "Rimvio may automate other apps only when you approve a Desktop Action. Phase 1 shell does not claim Accessibility automation yet."
+      }
+    },
+    "dmg": {
+      "title": "Rimvio ${version}"
     }
   }
 }

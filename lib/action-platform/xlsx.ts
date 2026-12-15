@@ -99,6 +99,84 @@ function cellXml(ref: string, value: Cell): string {
   return `<c r="${ref}" t="inlineStr"><is><t>${xmlEscape(String(value))}</t></is></c>`;
 }
 
+/** Extract store-method (uncompressed) ZIP entry by exact name. */
+export function zipStoreRead(buf: Buffer, entryName: string): Buffer | null {
+  let offset = 0;
+  while (offset + 30 <= buf.length) {
+    const sig = buf.readUInt32LE(offset);
+    if (sig !== 0x04034b50) break;
+    const method = buf.readUInt16LE(offset + 8);
+    const compSize = buf.readUInt32LE(offset + 18);
+    const nameLen = buf.readUInt16LE(offset + 26);
+    const extraLen = buf.readUInt16LE(offset + 28);
+    const name = buf.toString("utf8", offset + 30, offset + 30 + nameLen);
+    const dataStart = offset + 30 + nameLen + extraLen;
+    const dataEnd = dataStart + compSize;
+    if (dataEnd > buf.length) return null;
+    if (name === entryName) {
+      if (method !== 0) return null; // only store-method (our writer)
+      return buf.subarray(dataStart, dataEnd);
+    }
+    offset = dataEnd;
+  }
+  return null;
+}
+
+function parseInlineSheet(xml: string): { columns: string[]; rows: Cell[][] } | null {
+  const rowBlocks = [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)];
+  if (rowBlocks.length === 0) return null;
+  const parsedRows: string[][] = [];
+  for (const rowMatch of rowBlocks) {
+    const cells: string[] = [];
+    const cellBlocks = [...rowMatch[1]!.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>|<c\b([^>]*)\/>/g)];
+    for (const cell of cellBlocks) {
+      const attrs = cell[1] ?? cell[3] ?? "";
+      const body = cell[2] ?? "";
+      const inline = body.match(/<t>([\s\S]*?)<\/t>/);
+      const num = body.match(/<v>([\s\S]*?)<\/v>/);
+      if (inline) {
+        cells.push(
+          inline[1]!
+            .replaceAll("&quot;", '"')
+            .replaceAll("&gt;", ">")
+            .replaceAll("&lt;", "<")
+            .replaceAll("&amp;", "&"),
+        );
+      } else if (num) {
+        cells.push(num[1]!);
+      } else if (/t="inlineStr"/.test(attrs)) {
+        cells.push("");
+      } else {
+        cells.push("");
+      }
+    }
+    parsedRows.push(cells);
+  }
+  if (parsedRows.length === 0) return null;
+  const columns = parsedRows[0]!;
+  const rows: Cell[][] = parsedRows.slice(1).map((row) =>
+    row.map((value) => {
+      const n = Number(value);
+      return value !== "" && Number.isFinite(n) && String(n) === value.trim() ? n : value;
+    }),
+  );
+  return { columns, rows };
+}
+
+/** Re-read an xlsx produced by buildXlsx (store-method ZIP + inlineStr/number cells). */
+export function readXlsxTable(buf: Buffer): TableData | null {
+  if (buf.length < 80 || buf.readUInt32LE(0) !== 0x04034b50) return null;
+  const sheet = zipStoreRead(buf, "xl/worksheets/sheet1.xml");
+  if (!sheet) return null;
+  const parsed = parseInlineSheet(sheet.toString("utf8"));
+  if (!parsed) return null;
+  return {
+    title: "Verified",
+    columns: parsed.columns,
+    rows: parsed.rows,
+  };
+}
+
 export function buildXlsx(table: TableData): Buffer {
   const rows = [table.columns, ...table.rows];
   const sheetRows = rows

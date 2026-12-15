@@ -412,6 +412,15 @@ body { overflow: hidden; }
   justify-content: center;
 }
 
+.wf-detail {
+  padding: 8px 10px 0;
+  color: #6e6e73;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.wf-detail p { margin: 0; }
+.wf-nodes { margin: 4px 0 0; padding-left: 18px; }
+
 .status-row {
   display: flex;
   align-items: center;

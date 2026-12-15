@@ -50,26 +50,39 @@ export function buildCapabilityNeedHint(utterance: string): CapabilityNeedHint {
 
   const domain =
     intent.needs.find((n) =>
-      ["commerce", "research", "financial", "system", "desktop_drawing", "interact"].includes(n),
+      [
+        "commerce",
+        "research",
+        "financial",
+        "system",
+        "desktop_drawing",
+        "interact",
+        "csv_merge",
+        "software_acquire",
+      ].includes(n),
     ) ??
     intent.needs[0] ??
     "general";
 
-  const suggestedIntent = intent.needs.includes("desktop_drawing")
-    ? "desktop_drawing"
-    : intent.needs.includes("price") || intent.needs.includes("commerce")
-      ? "price_compare_or_shop"
-      : intent.needs.includes("system_shutdown")
-        ? "system_shutdown"
-        : intent.needs.includes("market_data") || intent.needs.includes("research")
-          ? "market_research_report"
-          : "generic_task_completion";
+  const suggestedIntent = intent.needs.includes("software_acquire")
+    ? "software_acquire"
+    : intent.needs.includes("desktop_drawing")
+      ? "desktop_drawing"
+      : intent.needs.includes("price") || intent.needs.includes("commerce")
+        ? "price_compare_or_shop"
+        : intent.needs.includes("system_shutdown")
+          ? "system_shutdown"
+          : intent.needs.includes("market_data") || intent.needs.includes("research")
+            ? "market_research_report"
+            : "generic_task_completion";
 
   const roleLine = preferredRoles.length > 0 ? preferredRoles.join("|") : role;
   const messageKo = [
     "Hub Registry에 이 요청을 수행할 실행 가능 Action이 없습니다.",
     `필요 능력 힌트: domain=${domain} role=${roleLine} outputs=${requiredOutputs.join(",")}`,
-    `등록 제안 intent=${suggestedIntent} (Core에 하드코딩하지 말고 Studio→Hub Publish).`,
+    intent.needs.includes("software_acquire")
+      ? "소프트웨어 설치가 필요하면 curated Software Registry / software.discover-install Hub Action을 사용하세요 (임의 URL 자동 설치 금지)."
+      : `등록 제안 intent=${suggestedIntent} (Core에 하드코딩하지 말고 Studio→Hub Publish).`,
     intent.successCriteria.length
       ? `성공 기준: ${intent.successCriteria.slice(0, 3).join(", ")}.`
       : "",

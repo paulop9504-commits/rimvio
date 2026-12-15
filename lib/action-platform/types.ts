@@ -76,10 +76,15 @@ export type RuntimeAdapterKind =
   | "api"
   | "browser"
   | "windows-local"
+  /** macOS allowlisted FS + app open — not Accessibility UI Automation. */
+  | "macos-local"
   /** Sandboxed workspace file I/O (no arbitrary OS paths). */
   | "file"
   /** Registered code handlers only — no free-form shell. */
   | "code";
+
+/** Hub Manifest OS support — omit for adapter-based default (backward compatible). */
+export type ActionPlatformTag = "windows" | "macos" | "cross-platform";
 
 /**
  * Hub Action role tag — classifies job shape.
@@ -93,6 +98,28 @@ export type ActionRole =
   | "interact"
   | "verify"
   | "recover";
+
+export type ActionIdempotency = "idempotent" | "conditionally_idempotent" | "non_idempotent" | "unknown";
+
+export type ActionRetryPolicy =
+  | "never"
+  | "safe_retry"
+  | "retry_after_verification"
+  | "user_approval_required"
+  | "recovery_only";
+
+export type ActionExecutionPolicy = {
+  idempotency: ActionIdempotency;
+  retryPolicy: ActionRetryPolicy;
+  sideEffectLevel: "none" | "local" | "external";
+  /** What the runtime can actually promise. Unknown is not treated as exactly-once. */
+  executionGuarantee: "at_most_once" | "at_least_once" | "effectively_once" | "unknown";
+  /**
+   * How long Runtime waits for this Action. OS pointer work needs longer than
+   * the 30s fixture default. Absent keeps that default.
+   */
+  timeoutMs?: number;
+};
 
 export type ActionManifest = {
   id: string;
@@ -111,12 +138,22 @@ export type ActionManifest = {
   steps: ActionStep[];
   effects: string[];
   permissions: ActionPermission[];
+  /**
+   * OS support tags. When omitted, inferred from adapter
+   * (windows-local→windows, macos-local→macos, else cross-platform).
+   */
+  platforms?: ActionPlatformTag[];
   runtimeRequirements: {
     adapter: RuntimeAdapterKind;
     network: boolean;
   };
   verification: { rules: VerificationRuleName[] };
   recovery: { strategy: string; maxAttempts: number };
+  /**
+   * How a failed attempt may be repeated. Absent = workflow uses the
+   * resource-id side-effect rule. A declared policy is authoritative.
+   */
+  executionPolicy?: ActionExecutionPolicy;
   evidence: { required: Array<"artifact_sha256" | "output_schema" | "data_mode" | "runtime_result"> };
   dependencies: string[];
   metadata: {
@@ -127,6 +164,8 @@ export type ActionManifest = {
     minRows: number;
     /** Extra Discovery synonyms (not required). Prefer `tags` for capability routing. */
     discoverySynonyms?: string[];
+    /** Trusted executor id from the registry. Not executable code. */
+    executorId?: string;
   };
 };
 
@@ -207,6 +246,30 @@ export type ProductAgentRun = {
   utterance: string;
   status: "succeeded" | "failed";
   dataMode: "fixture" | "live" | "mixed" | "none";
+  /** P0-4 — honest mode: fixture | dry_run | live | mixed | none | unsupported */
+  executionMode?: "fixture" | "dry_run" | "live" | "mixed" | "none" | "unsupported";
+  dryRun?: boolean;
+  osActionRuntime?: string;
+  executionStatus?: "succeeded" | "failed";
+  verificationStatus?: "passed" | "failed" | "skipped" | "partial";
+  limitations?: string[];
+  /** Phase 2.1 Desktop contract (real | dry-run | fixture + operationStatus). */
+  desktopContract?: {
+    executionId: string;
+    executionMode: "real" | "dry-run" | "fixture" | "mixed" | "none" | "unsupported";
+    operationStatus: "completed" | "simulated" | "blocked" | "failed" | "partial";
+    platform: string;
+    runtime: string;
+    actionId: string | null;
+    actionIds: string[];
+    output: Record<string, unknown> | null;
+    evidence: string[];
+    verificationStatus: "passed" | "failed" | "skipped" | "partial";
+    dryRun: boolean;
+    limitations: string[];
+    message: string;
+    completedForReal: boolean;
+  };
   phases: Phase[];
   plan: Array<{ actionId: string; name: string; reason: string }>;
   executions: Array<{
@@ -238,6 +301,35 @@ export type ProductAgentRun = {
   };
   /** Phase 1 — agent-level replan ticks used (max 1). */
   replanCount?: number;
+  /**
+   * Phase 2.7 — package acquisition. Publication is not the user's task.
+   * taskCompleted on this object is always false.
+   */
+  trustedAcquisition?: {
+    decision: "reuse" | "published" | "already_published" | "gap" | "rejected";
+    executorId: string | null;
+    actionId: string | null;
+    packageState: string;
+    taskCompleted: false;
+    message: string;
+    liveAssertions: "not_run" | "passed" | "failed";
+  };
+  /**
+   * Package publication, OS execution, and verified task completion are separate.
+   * Dry-run and Hub registration leave taskCompleted false.
+   */
+  taskProgress?: {
+    packagePublished: boolean;
+    runtimeExecuted: boolean;
+    taskCompleted: boolean;
+    stage:
+      | "capability_gap"
+      | "package_published"
+      | "runtime_executed"
+      | "task_completed"
+      | "dry_run"
+      | "failed";
+  };
   /** A2 — structured Hub gap when no executable Action (never invent ids). */
   capabilityNeed?: {
     goal: string;
@@ -302,6 +394,13 @@ export type ProductAgentRun = {
     stepCount: number;
     evidenceId: string;
     validationErrors: string[];
+    /** Workflow checkpoint summary (Phase workflow engine). */
+    workflow?: {
+      workflowId: string;
+      status: string;
+      executionMode: string;
+      nodes: Array<{ stepId: string; actionId: string; status: string; attempts: number }>;
+    };
   };
   /** Published product/service — recommend/inquire only, never invoke. */
   unifiedDiscover?: {

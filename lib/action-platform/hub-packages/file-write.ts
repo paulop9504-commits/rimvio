@@ -55,6 +55,12 @@ export function buildFileWriteManifest(): ActionManifest {
     runtimeRequirements: { adapter: "file", network: false },
     verification: { rules: ["file_exists", "output_schema", "runtime_accepted"] },
     recovery: { strategy: "retry_same_action", maxAttempts: 1 },
+    executionPolicy: {
+      idempotency: "non_idempotent",
+      retryPolicy: "user_approval_required",
+      sideEffectLevel: "local",
+      executionGuarantee: "at_most_once",
+    },
     evidence: { required: ["runtime_result", "output_schema", "artifact_sha256"] },
     dependencies: [],
     metadata: {

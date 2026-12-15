@@ -193,7 +193,10 @@ export async function publishProject(projectId: string, approvePublish: boolean)
   if (!loaded.manifest) throw new Error(loaded.errors.join("; "));
   const issues = guidelineIssues(loaded.manifest, loaded.handler);
   if (issues.length > 0) throw new Error(issues.join("; "));
-  const bundleFiles = await listProjectFiles(projectId);
+  const { packageFileRejected } = await import("@/lib/action-platform/action-package");
+  const bundleFiles = (await listProjectFiles(projectId)).filter(
+    (file) => packageFileRejected(file.path, file.contents) === null,
+  );
   // Install Manifest + allowlisted Runtime handler first so invoke_registered can verify.
   await publishReleasePackage({
     manifest: loaded.manifest,

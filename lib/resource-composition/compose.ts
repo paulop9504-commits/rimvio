@@ -1,10 +1,11 @@
-import type { DiscoveryHit } from "@/lib/action-platform/discovery";
+import type { DiscoveryHit, IntentPlan } from "@/lib/action-platform/discovery";
 import { schemasCompatible } from "@/lib/action-platform/composer";
 import type { ActionManifest } from "@/lib/action-platform/types";
 import type { ScoredHit } from "@/lib/resource-discovery/score";
 import { newId } from "@/lib/action-platform/store";
 import type { CompositionPlan, CompositionStep, IoMapping } from "@/lib/resource-composition/types";
 import { findAlternativeResourceIds } from "@/lib/resource-composition/alternatives";
+import { actionSatisfiesIntentNeeds } from "@/lib/action-platform/need-gate";
 
 function outputKeys(action: ActionManifest): string[] {
   return Object.keys(action.outputSchema.properties ?? {});
@@ -35,8 +36,9 @@ export async function composeFromDiscovery(input: {
   resourceHits?: ScoredHit[];
   maxActions?: number;
   discoverySource?: CompositionPlan["discoverySource"];
+  /** P0-5 — IntentPlan for need-bound filtering */
+  intent?: IntentPlan;
 }): Promise<CompositionPlan> {
-  const maxActions = input.maxActions ?? 4;
   const notes: string[] = [
     "Composition uses Discovery candidates only — does not invent resources.",
     "Agent executes Hub Registry Actions via Runtime; Studio sources are never opened.",
@@ -44,6 +46,23 @@ export async function composeFromDiscovery(input: {
   const schemaWarnings: string[] = [];
   const steps: CompositionStep[] = [];
   const resourceHits = input.resourceHits ?? [];
+
+  // P0-5: drop Actions that do not satisfy Intent Needs / utterance capability
+  const intent = input.intent;
+  const gatedHits = intent
+    ? input.actionHits.filter((h) => actionSatisfiesIntentNeeds(intent, input.utterance, h.action))
+    : input.actionHits;
+  if (gatedHits.length < input.actionHits.length) {
+    notes.push(
+      `Need-bound filter removed ${input.actionHits.length - gatedHits.length} unrelated Action(s)`,
+    );
+  }
+
+  // Prefer one Action unless utterance clearly needs a multi-capability pipeline
+  const multi =
+    /그리고|한\s*다음|후\s*에|그리고\s*나서|then|after\s+that|pipeline/i.test(input.utterance) &&
+    (intent?.needs.length ?? 0) >= 2;
+  const maxActions = input.maxActions ?? (multi ? 3 : 1);
 
   // Non-executable listing/knowledge as reference steps (never invoke)
   for (const hit of resourceHits.filter(
@@ -69,9 +88,9 @@ export async function composeFromDiscovery(input: {
     });
   }
 
-  if (input.actionHits.length === 0) {
+  if (gatedHits.length === 0) {
     if (steps.length === 0) {
-      notes.push("Hub Discovery 결과 없음 — Composition empty");
+      notes.push("Hub Discovery 결과 없음 또는 Need-bound 불일치 — Composition empty");
     } else {
       notes.push("listing/knowledge reference steps only — no Action invoke");
     }
@@ -85,7 +104,7 @@ export async function composeFromDiscovery(input: {
     };
   }
 
-  const first = input.actionHits[0]!;
+  const first = gatedHits[0]!;
   if (exclusiveDestructive(first.action)) {
     const alts = await findAlternativeResourceIds(first.action.id);
     steps.push({
@@ -125,8 +144,7 @@ export async function composeFromDiscovery(input: {
 
   const topScore = first.score;
   const floor = Math.max(topScore * 0.55, topScore - 6);
-  const strong = input.actionHits.filter((h) => h.score >= floor && !exclusiveDestructive(h.action));
-
+  const strong = gatedHits.filter((h) => h.score >= floor && !exclusiveDestructive(h.action));
   const selected: DiscoveryHit[] = [];
   const seenIntent = new Set<string>();
   for (const hit of strong) {
@@ -137,8 +155,9 @@ export async function composeFromDiscovery(input: {
     selected.push(hit);
   }
   if (selected.length === 0) {
-    selected.push(input.actionHits.find((h) => !exclusiveDestructive(h.action)) ?? first);
+    selected.push(gatedHits.find((h) => !exclusiveDestructive(h.action)) ?? first);
   }
+  notes.push(`Need-bound Composition selected ${selected.length} Action(s) (max=${maxActions})`);
 
   // Data resource hits that can feed actions
   const dataRefs = resourceHits

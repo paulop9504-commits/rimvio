@@ -123,9 +123,10 @@ Do **not** delete file catalogs when PG returns.
 |---|---|---|
 | `fixture` | shipped | commerce / sector briefs |
 | `api` | thin (stock quote) | expand without new Runtime package |
-| `windows-local` | shutdown dry-run | Paint / Interact = future Desktop Action packages |
+| `windows-local` | shutdown + Paint (gated) | Windows-only Hub packages — not macOS |
+| `macos-local` | allowlisted FS/app (Phase 2) | Accessibility UI Automation **not** claimed · live ops need darwin |
+| `file` / `code` | shipped (sandbox) | workspace file · vm sandbox |
 | `browser` | Studio Playwright sessions | not general Hub Action path yet |
-| code sandbox | not shipped | do not fake |
 
 Paint rocket demo = Hub Actions (`desktop.*`) + Desktop adapter — **Core에 로켓 그리기 하드코딩 금지**.
 
@@ -176,7 +177,10 @@ Shipped **in place** (no `src/agent/`, no new Runtime):
 
 | Item | Status |
 |---|---|
-| Paint OS interact | ✅ `windows-paint.ts` — dry-run default; real = `allowRealDesktop` + `RIMVIO_ALLOW_REAL_DESKTOP=1` → BMP + mspaint.exe |
+| Paint OS interact | ✅ `windows-paint.ts` + `windows-ui-interact.ts` — dry-run default; real = `allowRealDesktop` + `RIMVIO_ALLOW_REAL_DESKTOP=1` → mspaint + UI strokes + Evidence BMP (Phase 2.2) |
+| CSV→Excel workflow | ✅ Hub `data.csv-merge-xlsx` — allowlisted CSV merge + xlsx verify; dry/fixture/real honesty (Phase 2.3) |
+| Software acquire | ✅ Hub `software.discover-install` — curated catalog + winget; approval; detection/verification/launch smoke are separate from the user task (Phase 2.4 / 2.6) |
+| Capability acquire | ✅ Hub `capability.resolve` — gap strategies + Action draft/validate/publish; trust ledger (Phase 2.5) |
 | Code sandbox | ✅ `code-sandbox.ts` + Hub `utility.code-sandbox` (vm, forbid require/fs/process) |
 | PG Action list/get | ✅ `action-registry-pg.ts` wired into registry; **live BLOCKED** (INACTIVE / no service_role) — file fallback |
 | Tests | ✅ `scripts/test-agent-phase3-paint-sandbox-pg.ts` |

@@ -6,6 +6,7 @@ export function guidelineIssues(manifest: ActionManifest, handlerSource?: string
   const issues = parsed.ok ? [] : [...parsed.errors];
 
   const isWindowsLocal = manifest.runtimeRequirements.adapter === "windows-local";
+  const isMacosLocal = manifest.runtimeRequirements.adapter === "macos-local";
   const isFileAdapter = manifest.runtimeRequirements.adapter === "file";
   const isCodeAdapter = manifest.runtimeRequirements.adapter === "code";
   const isRegisteredOnly =
@@ -38,6 +39,20 @@ export function guidelineIssues(manifest: ActionManifest, handlerSource?: string
       !manifest.permissions.some((p) => p.destructive && p.requiresConfirmation)
     ) {
       issues.push("windows-local destructive interact actions must require confirmation");
+    }
+  } else if (isMacosLocal) {
+    if (!manifest.verification.rules.includes("runtime_accepted")) {
+      issues.push("macos-local actions must verify runtime_accepted");
+    }
+    if (!manifest.verification.rules.includes("output_schema")) {
+      issues.push("macos-local actions must verify output_schema");
+    }
+    if (!isRegisteredOnly) {
+      issues.push("macos-local MVP actions may only use invoke_registered steps");
+    }
+    const platforms = manifest.platforms ?? [];
+    if (platforms.length > 0 && !platforms.includes("macos") && !platforms.includes("cross-platform")) {
+      issues.push("macos-local actions should declare platforms including macos");
     }
   } else if (isFileAdapter) {
     if (!isWorkspaceFileOnly) {

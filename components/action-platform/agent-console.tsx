@@ -7,7 +7,36 @@ type Phase = { id: string; label: string; status: string; detail: string };
 type Run = {
   status: "succeeded" | "failed";
   dataMode: string;
+  executionMode?: string;
+  dryRun?: boolean;
+  osActionRuntime?: string;
+  verificationStatus?: string;
+  limitations?: string[];
+  desktopContract?: {
+    executionId: string;
+    executionMode: string;
+    operationStatus: string;
+    platform: string;
+    runtime: string;
+    actionId: string | null;
+    completedForReal: boolean;
+    limitations: string[];
+  };
   message: string;
+  trustedAcquisition?: {
+    decision: string;
+    actionId: string | null;
+    packageState: string;
+    taskCompleted: false;
+    message: string;
+    liveAssertions: string;
+  };
+  taskProgress?: {
+    packagePublished: boolean;
+    runtimeExecuted: boolean;
+    taskCompleted: boolean;
+    stage: string;
+  };
   phases: Phase[];
   plan: Array<{ actionId: string; name: string }>;
   artifacts: Array<{ executionId: string; fileName: string; href: string }>;
@@ -71,12 +100,54 @@ export function AgentConsole() {
               <li key={`${item.utterance}-${index}`} className="space-y-3">
                 <p className="ml-auto w-fit max-w-[90%] rounded-3xl bg-white px-4 py-3 text-sm shadow-sm">{item.utterance}</p>
                 <article className="rounded-3xl bg-white px-4 py-4 shadow-sm">
-                  {item.run.dataMode === "fixture" ? (
+                  {item.run.executionMode === "dry_run" || item.run.dryRun ? (
+                    <p className="mb-3 rounded-2xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      Dry-run입니다. 실제 OS 조작(Paint/종료 등)은 수행되지 않았습니다.
+                      {item.run.osActionRuntime ? ` · runtime=${item.run.osActionRuntime}` : ""}
+                    </p>
+                  ) : null}
+                  {item.run.executionMode === "fixture" ||
+                  (item.run.dataMode === "fixture" && item.run.executionMode !== "dry_run") ? (
                     <p className="mb-3 rounded-2xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                      샘플 데이터입니다. 실시간 시세나 쇼핑몰 조회 결과가 아닙니다.
+                      샘플(fixture) 데이터입니다. 실시간 시세·실제 분석 결과가 아닙니다.
+                    </p>
+                  ) : null}
+                  {item.run.limitations?.length ? (
+                    <ul className="mb-3 list-disc space-y-1 pl-4 text-xs text-zinc-500">
+                      {item.run.limitations.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {item.run.taskProgress ? (
+                    <p className="mb-3 text-sm leading-6 text-zinc-700">
+                      패키지 {item.run.taskProgress.packagePublished ? "등록됨" : "없음"} · 런타임{" "}
+                      {item.run.taskProgress.runtimeExecuted ? "실행됨" : "실행 전"} · 작업{" "}
+                      {item.run.taskProgress.taskCompleted ? "완료" : "완료 전"} · {item.run.taskProgress.stage}
+                    </p>
+                  ) : null}
+                  {item.run.trustedAcquisition ? (
+                    <p className="mb-3 text-sm leading-6 text-zinc-700">
+                      {item.run.trustedAcquisition.message} · {item.run.trustedAcquisition.packageState} · 검증{" "}
+                      {item.run.trustedAcquisition.liveAssertions}
                     </p>
                   ) : null}
                   <p className="text-sm leading-6">{item.run.message}</p>
+                  {item.run.desktopContract ? (
+                    <p className="mt-2 text-[11px] text-zinc-400">
+                      id={item.run.desktopContract.executionId} · mode=
+                      {item.run.desktopContract.executionMode} · op=
+                      {item.run.desktopContract.operationStatus} · platform=
+                      {item.run.desktopContract.platform} · runtime=
+                      {item.run.desktopContract.runtime}
+                      {item.run.desktopContract.completedForReal ? " · real-completed" : " · not-real-completed"}
+                    </p>
+                  ) : item.run.executionMode ? (
+                    <p className="mt-2 text-[11px] text-zinc-400">
+                      executionMode={item.run.executionMode} · dataMode={item.run.dataMode}
+                      {item.run.verificationStatus ? ` · verify=${item.run.verificationStatus}` : ""}
+                    </p>
+                  ) : null}
                   <ol className="mt-4 space-y-1">
                     {item.run.phases.map((phase) => (
                       <li key={phase.id} className="flex gap-3 text-xs text-zinc-500">
