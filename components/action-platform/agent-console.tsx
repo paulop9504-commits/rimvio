@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 function Icon({ d }: { d: string }) {
   return (
@@ -60,7 +60,7 @@ type Run = {
   executions: Array<{ actionId: string; verified: boolean; output: Record<string, unknown> }>;
 };
 
-type Turn = { utterance: string; run: Run; askedReal?: boolean };
+type Turn = { utterance: string; run: Run; askedReal?: boolean; continued?: boolean; follow?: "fresh" | "continue" | "show" };
 type Thread = { id: string; title: string; turns: Turn[] };
 
 const EXAMPLE = "이번 주 반도체 관련 주요 뉴스와 주가 흐름을 분석해서 Excel 보고서로 만들어줘.";
@@ -159,11 +159,39 @@ export function AgentConsole() {
   const [confirmPaint, setConfirmPaint] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [threadsReady, setThreadsReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("rimvio-product-agent-threads");
+      if (saved) {
+        const parsed = JSON.parse(saved) as { threads?: Thread[]; activeId?: string | null };
+        if (parsed.threads?.length) setThreads(parsed.threads);
+        if (parsed.activeId) setActiveId(parsed.activeId);
+      }
+    } catch {
+      /* keep the empty session */
+    }
+    setThreadsReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!threadsReady) return;
+    try {
+      sessionStorage.setItem("rimvio-product-agent-threads", JSON.stringify({ threads, activeId }));
+    } catch {
+      /* the next request still continues on the server */
+    }
+  }, [threads, activeId, threadsReady]);
 
   const active = threads.find((thread) => thread.id === activeId) ?? null;
   const lastTurn = active?.turns[active.turns.length - 1] ?? null;
 
-  async function submit(text: string, threadId: string | null, options?: { allowRealDesktop?: boolean }) {
+  async function submit(
+    text: string,
+    threadId: string | null,
+    options?: { allowRealDesktop?: boolean; repeatLast?: boolean },
+  ) {
     const trimmed = text.trim();
     if (!trimmed || pending) return;
     setPending(true);
@@ -176,25 +204,33 @@ export function AgentConsole() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           utterance: trimmed,
+          threadId,
+          repeatLast: options?.repeatLast === true,
           allowRealDesktop: askedReal,
           dryRun: askedReal ? false : undefined,
         }),
       });
-      const body = (await response.json()) as { run?: Run; message?: string };
+      const body = (await response.json()) as {
+        run?: Run;
+        threadId?: string;
+        continued?: boolean;
+        follow?: Turn["follow"];
+        message?: string;
+      };
       if (!body.run) {
         setError(body.message ?? "실행하지 못했습니다.");
         return;
       }
-      const turn = { utterance: trimmed, run: body.run, askedReal };
-      if (threadId) {
-        setThreads((current) =>
-          current.map((thread) => (thread.id === threadId ? { ...thread, turns: [...thread.turns, turn] } : thread)),
+      const turn = { utterance: trimmed, run: body.run, askedReal, continued: body.continued, follow: body.follow };
+      const id = body.threadId ?? threadId ?? `task-${Date.now()}`;
+      setActiveId(id);
+      setThreads((current) => {
+        const found = current.find((thread) => thread.id === id || thread.id === threadId);
+        if (!found) return [{ id, title: titleFrom(trimmed), turns: [turn] }, ...current];
+        return current.map((thread) =>
+          thread.id === found.id ? { ...thread, id, turns: [...thread.turns, turn] } : thread,
         );
-      } else {
-        const id = `task-${Date.now()}`;
-        setActiveId(id);
-        setThreads((current) => [{ id, title: titleFrom(trimmed), turns: [turn] }, ...current]);
-      }
+      });
       setUtterance("");
     } catch {
       setError("네트워크 오류로 실행하지 못했습니다.");
@@ -281,6 +317,7 @@ export function AgentConsole() {
                   }`}
                 >
                   {thread.title}
+                  {thread.turns.length > 1 ? <span className="ml-2 text-[11px] text-zinc-500">{thread.turns.length}단계</span> : null}
                 </button>
               </li>
             ))}
@@ -303,6 +340,11 @@ export function AgentConsole() {
                   return (
                     <li key={`${turn.utterance}-${index}`} className="space-y-2 text-sm leading-6 text-zinc-300">
                       <p className="text-zinc-100">{turn.utterance}</p>
+                      {turn.follow === "show" ? (
+                        <p className="text-zinc-400">이전 결과를 다시 열었습니다.</p>
+                      ) : turn.continued ? (
+                        <p className="text-zinc-400">이전 작업을 이어서 실행했습니다.</p>
+                      ) : null}
                       {notice ? <p className="text-zinc-400">{notice}</p> : null}
                       {turn.run.status === "failed" ? (
                         <p className={turn.run.executionMode === "unsupported" ? "text-zinc-300" : "text-red-300"}>
@@ -367,7 +409,7 @@ export function AgentConsole() {
                       type="button"
                       disabled={pending}
                       className="rounded-full border border-white/10 px-3 py-1 text-xs text-zinc-100 disabled:opacity-40"
-                      onClick={() => void submit(lastTurn.utterance, active?.id ?? null, { allowRealDesktop: true })}
+                      onClick={() => void submit(lastTurn.utterance, active?.id ?? null, { allowRealDesktop: true, repeatLast: true })}
                     >
                       열기
                     </button>

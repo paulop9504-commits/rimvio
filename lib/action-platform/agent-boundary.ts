@@ -5,7 +5,7 @@
  */
 
 const STUDIO_WORK =
-  /스튜디오에서|studio\s*agent|코딩|코드\s*(?:작성|수정|고쳐)|handler\.ts|터미널|git\s+(?:status|diff|log|commit|push)|npm\s|npx\s|python\s+\S|node\s+\S|`[^`]+`에서 `[^`]+`를 `[^`]+`로|실행 `[^`]+`/i;
+  /스튜디오에서|studio\s*agent|코딩해|코드\s*(?:작성|수정|고쳐)|handler\.ts|터미널|git\s+(?:status|diff|log|commit|push)|npm\s|npx\s|python\s+\S|node\s+\S+\.(?:js|mjs|cjs|ts)|`[^`]+`에서 `[^`]+`를 `[^`]+`로|실행 `[^`]+`/i;
 
 export function productUtteranceAsksForStudio(utterance: string): boolean {
   return STUDIO_WORK.test(utterance.trim());

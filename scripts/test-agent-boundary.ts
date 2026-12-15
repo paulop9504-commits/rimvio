@@ -8,6 +8,8 @@ import { startCodingAgentTask } from "../lib/action-platform/coding-agent";
 import { listProjects } from "../lib/action-platform/studio";
 
 assert.equal(productUtteranceAsksForStudio("그림판에 로켓을 그려"), false);
+assert.equal(productUtteranceAsksForStudio("코딩 학원 예약해줘"), false);
+assert.equal(productUtteranceAsksForStudio("코드 수정해줘"), true);
 assert.equal(productUtteranceAsksForStudio("python analysis.py를 수정하고 터미널에서 실행해"), true);
 
 async function main(): Promise<void> {
