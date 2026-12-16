@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ListingPills, useNetworkListings } from "@/components/action-platform/network/hub-network";
 import { PlatformNav } from "@/components/action-platform/platform-nav";
 
 type Card = {
@@ -19,6 +20,7 @@ export function HubBrowser() {
   const [actions, setActions] = useState<Card[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const network = useNetworkListings();
 
   useEffect(() => {
     let cancelled = false;
@@ -74,6 +76,7 @@ export function HubBrowser() {
                   {action.creatorId} · {action.category} · v{action.version} ·{" "}
                   {action.stats.runs === 0 ? "실행 기록 없음" : `성공 ${action.stats.successRate}% (${action.stats.verified}/${action.stats.runs})`}
                 </p>
+                {network.byAction.get(action.id) ? (<div className="mt-3"><ListingPills listing={network.byAction.get(action.id)!} /></div>) : null}
               </Link>
             </li>
           ))}

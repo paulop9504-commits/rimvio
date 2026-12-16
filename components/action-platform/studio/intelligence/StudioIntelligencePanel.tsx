@@ -2,17 +2,20 @@
 
 import { useState } from "react";
 import { useStudioIntelligence } from "@/components/action-platform/studio/hooks/useStudioIntelligence";
+import { useStudioNetwork } from "@/components/action-platform/studio/hooks/useStudioNetwork";
+import { NetworkTab } from "@/components/action-platform/studio/intelligence/NetworkTab";
 import { CompositionTab } from "@/components/action-platform/studio/intelligence/CompositionTab";
 import { KnowledgeTab } from "@/components/action-platform/studio/intelligence/KnowledgeTab";
 import { TrustTab } from "@/components/action-platform/studio/intelligence/TrustTab";
 import { ErrorLine } from "@/components/action-platform/studio/intelligence/ui";
 
-type TabId = "knowledge" | "composition" | "trust";
+type TabId = "knowledge" | "composition" | "trust" | "network";
 
 const TABS: Array<[TabId, string]> = [
   ["knowledge", "학습"],
   ["composition", "조합"],
   ["trust", "신뢰"],
+  ["network", "네트워크"],
 ];
 
 /**
@@ -22,6 +25,7 @@ const TABS: Array<[TabId, string]> = [
 export function StudioIntelligencePanel({ projectId, active }: { projectId: string; active: boolean }) {
   const [tab, setTab] = useState<TabId>("knowledge");
   const intel = useStudioIntelligence(projectId, active);
+  const net = useStudioNetwork(projectId, active && tab === "network");
 
   return (
     <section className="flex h-full min-h-0 w-full flex-col bg-[#0e0e13]">
@@ -62,9 +66,10 @@ export function StudioIntelligencePanel({ projectId, active }: { projectId: stri
             loading={intel.loading}
             busy={intel.busy}
             onStart={(input) => void intel.startComposition(input)}
-            onControl={(id, action, answers) => void intel.controlComposition(id, action, answers)}
+            onControl={(id, action, answers, pins) => void intel.controlComposition(id, action, answers, pins)}
           />
         ) : null}
+        {tab === "network" ? <NetworkTab net={net} /> : null}
         {tab === "trust" ? (
           <TrustTab
             rows={intel.governance}

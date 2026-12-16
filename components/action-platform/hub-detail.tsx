@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { NetworkSection } from "@/components/action-platform/network/hub-network";
 import { PlatformNav } from "@/components/action-platform/platform-nav";
 
 type Detail = {
@@ -98,6 +99,7 @@ export function HubDetail({ actionId }: { actionId: string }) {
             </ul>
           </article>
         ) : null}
+        {detail && action ? <NetworkSection actionId={action.id} /> : null}
       </main>
     </div>
   );
