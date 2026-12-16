@@ -9,6 +9,14 @@ export function useStudioProject(projectId: string) {
   const [release, setRelease] = useState<ReleaseInfo>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [boundId, setBoundId] = useState(projectId);
+  if (boundId !== projectId) {
+    setBoundId(projectId);
+    setLoading(true);
+    setFiles([]);
+    setName("");
+    setRelease(null);
+  }
 
   const reload = useCallback(async () => {
     setLoading(true);

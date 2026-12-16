@@ -1,22 +1,27 @@
 "use client";
 
-import { useState } from "react";
-import { StudioIde } from "@/components/action-platform/studio/StudioIde";
+import { useEffect, useState } from "react";
 import { StudioSupplyDesk } from "@/components/action-platform/studio-supply-desk";
+import { StudioWorkspace } from "@/components/action-platform/studio/StudioWorkspace";
 
 export function StudioProject({ projectId }: { projectId: string }) {
-  const [ide, setIde] = useState(false);
-  if (ide) {
-    return (
-      <div className="flex h-dvh flex-col bg-[#0e0e13]">
-        <button type="button" className="h-9 px-4 text-left text-sm text-zinc-300" onClick={() => setIde(false)}>
-          대화로
-        </button>
-        <div className="min-h-0 flex-1">
-          <StudioIde projectId={projectId} />
-        </div>
-      </div>
-    );
+  const [surface, setSurface] = useState<"workspace" | "desk">("workspace");
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const stored = sessionStorage.getItem(`rimvio-studio-surface-${projectId}`);
+    setSurface(stored === "desk" ? "desk" : "workspace");
+    setReady(true);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!ready) return;
+    sessionStorage.setItem(`rimvio-studio-surface-${projectId}`, surface);
+  }, [projectId, ready, surface]);
+
+  if (!ready) return <div className="h-dvh bg-[#0b0b0f]" />;
+  if (surface === "desk") {
+    return <StudioSupplyDesk projectId={projectId} onOpenIde={() => setSurface("workspace")} />;
   }
-  return <StudioSupplyDesk projectId={projectId} onOpenIde={() => setIde(true)} />;
+  return <StudioWorkspace projectId={projectId} onOpenDesk={() => setSurface("desk")} />;
 }

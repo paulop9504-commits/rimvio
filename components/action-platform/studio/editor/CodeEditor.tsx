@@ -14,10 +14,14 @@ export function CodeEditor({
   path,
   value,
   onChange,
+  onSelection,
+  onReady,
 }: {
   path: string;
   value: string;
   onChange: (next: string) => void;
+  onSelection?: (text: string) => void;
+  onReady?: (api: { find: () => void }) => void;
 }) {
   const language = languageFromPath(path || "file.txt");
 
@@ -38,12 +42,23 @@ export function CodeEditor({
         path={path}
         value={value}
         onChange={(next) => onChange(next ?? "")}
+        onMount={(editor) => {
+          onReady?.({ find: () => editor.trigger("studio", "actions.find", null) });
+          editor.onDidChangeCursorSelection(() => {
+            const range = editor.getSelection();
+            const model = editor.getModel();
+            onSelection?.(range && model ? model.getValueInRange(range) : "");
+          });
+        }}
         options={{
           fontSize: 12,
+          lineNumbers: "on",
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
           automaticLayout: true,
           tabSize: 2,
+          autoIndent: "full",
+          folding: true,
           wordWrap: "on",
           padding: { top: 12 },
         }}

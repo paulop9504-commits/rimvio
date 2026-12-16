@@ -7,11 +7,13 @@ export function FileTree({
   selected,
   depth = 0,
   onOpen,
+  marks,
 }: {
   nodes: TreeNode[];
   selected: string;
   depth?: number;
   onOpen: (path: string) => void;
+  marks?: Record<string, string>;
 }) {
   return (
     <ul className={depth === 0 ? "space-y-0.5" : "mt-0.5 space-y-0.5"}>
@@ -26,7 +28,7 @@ export function FileTree({
                 <span className="mr-1 text-zinc-600">▸</span>
                 {node.name}
               </summary>
-              <FileTree nodes={node.children} selected={selected} depth={depth + 1} onOpen={onOpen} />
+              <FileTree nodes={node.children} selected={selected} depth={depth + 1} onOpen={onOpen} marks={marks} />
             </details>
           </li>
         ) : (
@@ -34,12 +36,15 @@ export function FileTree({
             <button
               type="button"
               onClick={() => node.path && onOpen(node.path)}
-              className={`w-full truncate rounded-md px-2 py-1 text-left text-[12px] ${
+              className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12px] ${
                 selected === node.path ? "bg-violet-500/20 text-violet-100" : "text-zinc-400 hover:bg-white/5"
               }`}
               style={{ paddingLeft: 8 + depth * 10 }}
             >
-              {node.name}
+              <span className="min-w-0 flex-1 truncate">{node.name}</span>
+              {node.path && marks?.[node.path] ? (
+                <span className="shrink-0 text-[10px] text-amber-200">{marks[node.path]}</span>
+              ) : null}
             </button>
           </li>
         ),
