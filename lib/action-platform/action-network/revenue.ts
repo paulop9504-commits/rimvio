@@ -12,7 +12,7 @@ import {
 } from "@/lib/action-platform/action-network/ledger";
 import { BPS_TOTAL, assertCurrency, splitMinor } from "@/lib/action-platform/action-network/money";
 import type { NetworkStore } from "@/lib/action-platform/action-network/store";
-import type { NetworkActor, ProviderMode, SettlementRecord, SplitPolicy } from "@/lib/action-platform/action-network/types";
+import type { LedgerEntry, NetworkActor, ProviderMode, SettlementRecord, SplitPolicy } from "@/lib/action-platform/action-network/types";
 import { newId } from "@/lib/action-platform/ids";
 
 /* ---------- configurable, versioned split policy (no built-in default split) ---------- */
@@ -77,6 +77,16 @@ export async function resolveSplitPolicy(store: NetworkStore, input: { creatorId
 
 /* ---------- settlement ---------- */
 
+/** The four inputs of "net distributable", derived only from pre-settlement ledger entries. */
+export function summarizeEntries(entries: LedgerEntry[]): { gross: number; refunds: number; fees: number; deductions: number } {
+  return {
+    gross: negate(sumEntries(entries, (e) => e.kind === "capture" && isSalesAccount(e.account))),
+    refunds: sumEntries(entries, (e) => e.kind === "refund" && isSalesAccount(e.account)),
+    fees: sumEntries(entries, (e) => e.kind === "processor_fee" && e.account === ACCOUNTS.processorFees),
+    deductions: sumEntries(entries, (e) => e.kind === "deduction" && e.account === ACCOUNTS.deductions),
+  };
+}
+
 export type SettleInput = {
   creatorId: string;
   actionId: string;
@@ -131,10 +141,7 @@ export async function settleScope(store: NetworkStore, actor: NetworkActor, inpu
       currency,
       mode: input.mode,
     });
-    const gross = negate(sumEntries(entries, (e) => e.kind === "capture" && isSalesAccount(e.account)));
-    const refunds = sumEntries(entries, (e) => e.kind === "refund" && isSalesAccount(e.account));
-    const fees = sumEntries(entries, (e) => e.kind === "processor_fee" && e.account === ACCOUNTS.processorFees);
-    const deductions = sumEntries(entries, (e) => e.kind === "deduction" && e.account === ACCOUNTS.deductions);
+    const { gross, refunds, fees, deductions } = summarizeEntries(entries);
     if (gross === 0 && refunds === 0 && fees === 0 && deductions === 0) return { status: "nothing_to_settle" };
 
     const holds = await settlementHolds(tx, input);
@@ -252,11 +259,8 @@ export async function creatorBalances(store: NetworkStore, input: { creatorId: s
   const settledScopes = new Set((await listSettlements(store, { creatorId: input.creatorId })).map((s) => `${s.actionId}|${s.period}|${s.mode}`));
   const pending = (mode: ProviderMode) => {
     const open = entries.filter((e) => e.mode === mode && !settledScopes.has(`${e.actionId}|${e.period}|${e.mode}`));
-    const gross = negate(sumEntries(open, (e) => e.kind === "capture" && isSalesAccount(e.account)));
-    const refunds = sumEntries(open, (e) => e.kind === "refund" && isSalesAccount(e.account));
-    const fees = sumEntries(open, (e) => e.kind === "processor_fee" && e.account === ACCOUNTS.processorFees);
-    const deductions = sumEntries(open, (e) => e.kind === "deduction" && e.account === ACCOUNTS.deductions);
-    return Math.max(gross - refunds - fees - deductions, 0);
+    const sum = summarizeEntries(open);
+    return Math.max(sum.gross - sum.refunds - sum.fees - sum.deductions, 0);
   };
   return {
     currency: input.currency,
