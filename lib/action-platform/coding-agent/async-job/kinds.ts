@@ -63,7 +63,8 @@ export async function runCompositionKind(job: StudioJobRecord, ctl: KindControl)
   const run = await store.loadCompositionRun(job.taskId);
   if (!run) return { status: "failed", message: "composition run missing", error: "composition run missing" };
   const config = job.payload.composition ?? { goal: run.goal };
-  const catalog = await buildCompositionCatalog({ allowActionIds: config.allowActionIds });
+  const gateUserId = run.userId ?? run.approval?.approvedBy ?? "anonymous";
+  const catalog = await buildCompositionCatalog({ allowActionIds: config.allowActionIds, network: { userId: gateUserId } });
 
   if (!run.plan) {
     await ctl.report("planning", "understanding goal, discovering and ranking Actions");
@@ -91,7 +92,12 @@ export async function runCompositionKind(job: StudioJobRecord, ctl: KindControl)
   }
 
   await ctl.report("executing", `executing ${run.plan?.nodes.length ?? 0} planned steps`);
+  const [{ createCompositionGate }, { networkStore }] = await Promise.all([
+    import("@/lib/action-platform/action-network/composition-gate"),
+    import("@/lib/action-platform/action-network/store"),
+  ]);
   await executeCompositionRun(run, {
+    gate: createCompositionGate({ store: networkStore(), userId: gateUserId }),
     getManifest: async (actionId) => catalog.manifests.get(actionId) ?? null,
     execute: executeAction,
     isCancelled: ctl.isCancelled,

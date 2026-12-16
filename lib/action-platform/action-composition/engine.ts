@@ -9,6 +9,7 @@ import type {
   CompositionRun,
   DiscoveredAction,
   GoalUnderstanding,
+  NetworkListingInfo,
   RankedAction,
   ReplanDecision,
 } from "@/lib/action-platform/action-composition/types";
@@ -26,6 +27,8 @@ export type CompositionCatalogEntry = {
   runtime?: string;
   harness?: string | null;
   governance?: GovernanceRecord | null;
+  /** Phase 14 Hub listing facts; absent for non-network Actions. */
+  network?: NetworkListingInfo | null;
 };
 
 export function understandGoal(utterance: string): GoalUnderstanding {
@@ -115,6 +118,7 @@ export function discoverActions(
       outputKeys: entry.outputKeys ?? [],
       runtime: entry.runtime ?? "code",
       harness: entry.harness ?? null,
+      network: entry.network ?? null,
     });
   }
   return out.sort((a, b) => b.scoreHint - a.scoreHint);
@@ -145,6 +149,15 @@ export function rankWithTrust(
       excludeReason = `security ${gov.security.verdict} independent of trust score`;
     }
 
+    const network = item.network ?? entry?.network ?? null;
+    if (network?.listed) {
+      if (!network.allowed && !excluded) {
+        excluded = true;
+        excludeReason = `network ${network.code ?? "blocked"}${network.reason ? `: ${network.reason}` : ""}`;
+      }
+      selectionReason += network.free ? "; network_free" : `; network_paid ${network.priceDisplay ?? ""} (user approval required)`;
+    }
+
     const sample = gov?.analytics.sampleSize ?? 0;
     const trustScore = gov?.trust?.score ?? null;
     if (sample < 3) selectionReason += "; thin_sample";
@@ -158,6 +171,7 @@ export function rankWithTrust(
       trustScore,
       securityVerdict: gov?.security?.verdict ?? null,
       governanceState: gov?.state ?? null,
+      network,
       selectionReason,
       excluded,
       excludeReason,

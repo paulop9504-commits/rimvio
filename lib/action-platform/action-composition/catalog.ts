@@ -41,7 +41,13 @@ export function catalogEntryFromManifest(manifest: ActionManifest): CompositionC
  * Executable Hub Actions (published + enabled) with their Phase 12 governance records
  * (null when none exists yet). `allowActionIds` lets the user scope what a plan may use.
  */
-export async function buildCompositionCatalog(options: { allowActionIds?: readonly string[] } = {}): Promise<{
+export async function buildCompositionCatalog(
+  options: {
+    allowActionIds?: readonly string[];
+    /** Phase 14: annotate Hub network listings for this user (license, security, price, budget, provider). */
+    network?: { userId: string; budgetMinor?: number | null };
+  } = {},
+): Promise<{
   entries: CompositionCatalogEntry[];
   manifests: Map<string, ActionManifest>;
 }> {
@@ -54,6 +60,13 @@ export async function buildCompositionCatalog(options: { allowActionIds?: readon
     const entry = catalogEntryFromManifest(manifest);
     const records = await listGovernanceForAction(manifest.id);
     entry.governance = records.find((row) => row.version === manifest.version) ?? records[0] ?? null;
+    if (options.network) {
+      const [{ annotateNetworkListing }, { networkStore }] = await Promise.all([
+        import("@/lib/action-platform/action-network/composition-gate"),
+        import("@/lib/action-platform/action-network/store"),
+      ]);
+      entry.network = await annotateNetworkListing(networkStore(), manifest, options.network);
+    }
     entries.push(entry);
   }
   return { entries, manifests };

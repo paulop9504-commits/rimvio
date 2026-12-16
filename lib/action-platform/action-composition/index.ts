@@ -11,6 +11,8 @@ export {
   buildNodeInput,
   executeCompositionRun,
   type CompositionExecDeps,
+  type CompositionGateOutcome,
+  type CompositionNetworkGate,
 } from "@/lib/action-platform/action-composition/execute";
 export {
   clearCompositionRunsForTests,

@@ -24,9 +24,27 @@ export type DiscoveredAction = {
   outputKeys: string[];
   runtime: string;
   harness: string | null;
+  network?: NetworkListingInfo | null;
+};
+
+/** Hub network listing facts (Phase 14). Absent = the Action is not network supply (legacy / built-in). */
+export type NetworkListingInfo = {
+  listed: boolean;
+  allowed: boolean;
+  code?: string;
+  reason?: string;
+  creatorId?: string;
+  licenseKind?: string;
+  free?: boolean;
+  priceDisplay?: string;
+  minMinor?: number;
+  maxMinor?: number;
+  currency?: string | null;
+  pricePlanId?: string | null;
 };
 
 export type RankedAction = DiscoveredAction & {
+  network?: NetworkListingInfo | null;
   trustScore: number | null;
   securityVerdict: string | null;
   governanceState: string | null;
@@ -77,7 +95,30 @@ export type CompositionRunStatus =
   | "failed"
   | "cancelled";
 
+/** What a node will cost, computed server-side from the active price plan. */
+export type RunCostLine = {
+  nodeId: string;
+  actionId: string;
+  version: string;
+  free: boolean;
+  display: string;
+  minMinor: number;
+  maxMinor: number;
+  amountMinor: number;
+  currency: string | null;
+  pricePlanId: string | null;
+  licenseKind: string | null;
+};
+
+export type CompositionRunNetwork = {
+  costs: RunCostLine[];
+  /** nodeId -> run approval id (created by the user, bound to a price plan). */
+  approvals: Record<string, string>;
+  awaiting: Array<{ nodeId: string; actionId: string; reason: string; display: string; pricePlanId: string | null }>;
+};
+
 export type CompositionRun = {
+  network?: CompositionRunNetwork;
   id: string;
   projectId: string;
   /** Owner (Supabase auth user) when known — drives RLS owner-read. */
@@ -96,6 +137,8 @@ export type CompositionRun = {
     message: string;
     evidenceRefs: string[];
     executionId?: string;
+    /** Phase 14: usage attribution of this step (null/absent for non-network Actions). */
+    usage?: { usageId: string; billable: boolean; amountMinor: number; currency: string; chargeStatus: string | null; providerMode: string | null; replayed: boolean };
     durationMs?: number;
     attempts?: number;
     /** Runtime output of a verified step — feeds downstream nodes and resume. */

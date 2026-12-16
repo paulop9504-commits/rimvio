@@ -13,10 +13,28 @@ export async function approveCompositionRun(input: {
   runId: string;
   approvedBy: string;
   kickWorker?: boolean;
+  /** nodeId -> price plan id the user was shown; approving a moved price is refused (Phase 14). */
+  expectedPricePlans?: Record<string, string | null>;
 }): Promise<CompositionRun | null> {
   const run = await loadCompositionRun(input.runId);
   if (!run) return null;
   if (run.status !== "awaiting_approval") return run;
+  if (run.network?.awaiting.length) {
+    if (run.userId && run.userId !== input.approvedBy) {
+      throw new Error("only the user who owns this run can approve its paid Actions");
+    }
+    const [{ approveCompositionCosts }, { networkStore }] = await Promise.all([
+      import("@/lib/action-platform/action-network/composition-gate"),
+      import("@/lib/action-platform/action-network/store"),
+    ]);
+    try {
+      await approveCompositionCosts(networkStore(), { userId: input.approvedBy, run, expectedPricePlans: input.expectedPricePlans });
+    } catch (error) {
+      // Keep the refreshed price on the run so the next approval click is for what the user now sees.
+      await saveCompositionRun(run);
+      throw error;
+    }
+  }
   run.approval = {
     required: true,
     reasons: run.approval?.reasons ?? [],

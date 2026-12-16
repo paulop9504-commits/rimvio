@@ -10,11 +10,36 @@
  * - Steps needing confirmation/destructive permission stop at `awaiting_approval`; Studio never self-approves.
  */
 import { decideReplan, verifyComposition } from "@/lib/action-platform/action-composition/engine";
-import type { CompositionNode, CompositionRun } from "@/lib/action-platform/action-composition/types";
+import type { CompositionNode, CompositionRun, RunCostLine } from "@/lib/action-platform/action-composition/types";
 import type { ExecuteOptions } from "@/lib/action-platform/runtime";
 import type { ActionManifest, ExecutionRecord } from "@/lib/action-platform/types";
 
+export type CompositionGateOutcome =
+  | { kind: "record"; record: ExecutionRecord; usage?: NonNullable<CompositionRun["stepResults"][number]["usage"]> }
+  | { kind: "needs_approval"; reason: string; display: string; pricePlanId: string | null }
+  | { kind: "blocked"; code: string; reason: string };
+
+/**
+ * Phase 14 hook: license, security, price, approval and billing for network-supplied Actions. Optional — without it
+ * the engine behaves exactly as in Phase 13.
+ */
+export type CompositionNetworkGate = {
+  preflight(input: { run: CompositionRun; nodes: CompositionNode[]; manifests: ActionManifest[] }): Promise<{
+    costs: RunCostLine[];
+    blocked: Array<{ nodeId: string; actionId: string; code: string; reason: string }>;
+    awaiting: NonNullable<CompositionRun["network"]>["awaiting"];
+  }>;
+  run(input: {
+    manifest: ActionManifest;
+    input: Record<string, unknown>;
+    options: ExecuteOptions;
+    run: CompositionRun;
+    node: CompositionNode;
+  }): Promise<CompositionGateOutcome>;
+};
+
 export type CompositionExecDeps = {
+  gate?: CompositionNetworkGate;
   getManifest: (actionId: string) => Promise<ActionManifest | null>;
   execute: (manifest: ActionManifest, input: Record<string, unknown>, options?: ExecuteOptions) => Promise<ExecutionRecord>;
   isCancelled?: () => Promise<boolean>;
@@ -91,6 +116,25 @@ export async function executeCompositionRun(run: CompositionRun, deps: Compositi
     return run;
   }
 
+  if (deps.gate) {
+    const pre = await deps.gate.preflight({ run, nodes: plan.nodes, manifests });
+    run.network = { costs: pre.costs, approvals: run.network?.approvals ?? {}, awaiting: pre.awaiting };
+    if (pre.blocked.length) {
+      const detail = pre.blocked.map((row) => `${row.actionId}: ${row.code} (${row.reason})`).join("; ");
+      run.replanLog.push({ at: new Date().toISOString(), decision: "STOP_AND_REPORT", reason: `blocked before execution: ${detail}` });
+      run.status = "failed";
+      run.message = `blocked before execution — nothing was run: ${detail}`;
+      return run;
+    }
+    if (pre.awaiting.length) {
+      const detail = pre.awaiting.map((row) => `${row.actionId} ${row.display}`).join("; ");
+      run.replanLog.push({ at: new Date().toISOString(), decision: "REQUEST_APPROVAL", reason: `paid Actions need your approval: ${detail}` });
+      run.status = "awaiting_approval";
+      run.message = `paid Actions need your approval before anything runs: ${detail}`;
+      return run;
+    }
+  }
+
   run.status = "executing";
   const priorOutputs: Record<string, unknown> = {};
   for (const step of run.stepResults) {
@@ -131,13 +175,44 @@ export async function executeCompositionRun(run: CompositionRun, deps: Compositi
       }
       const started = Date.now();
       let record: ExecutionRecord;
+      let gateUsage: NonNullable<CompositionRun["stepResults"][number]["usage"]> | undefined;
       try {
-        record = await deps.execute(manifest, input, {
+        const execOptions: ExecuteOptions = {
           ...deps.execOptions,
           actorId: deps.actorId ?? "studio-composition",
           approvedDestructive: approved && Boolean(deps.allowDestructive),
           idempotencyKey: `${run.id}:${node.id}`,
-        });
+        };
+        if (deps.gate) {
+          const outcome = await deps.gate.run({ manifest, input, options: execOptions, run, node });
+          if (outcome.kind === "needs_approval") {
+            run.network = run.network ?? { costs: [], approvals: {}, awaiting: [] };
+            run.network.awaiting = [{ nodeId: node.id, actionId: node.actionId, reason: outcome.reason, display: outcome.display, pricePlanId: outcome.pricePlanId }];
+            run.replanLog.push({ at: new Date().toISOString(), decision: "REQUEST_APPROVAL", reason: `${node.actionId}: ${outcome.reason}` });
+            run.status = "awaiting_approval";
+            run.message = `${node.actionId} needs a (new) cost approval: ${outcome.reason}`;
+            return run;
+          }
+          if (outcome.kind === "blocked") {
+            run.stepResults.push({
+              nodeId: node.id,
+              actionId: node.actionId,
+              ok: false,
+              mock: false,
+              message: `blocked: ${outcome.code} (${outcome.reason})`,
+              evidenceRefs: [],
+              attempts: attempt,
+            });
+            run.replanLog.push({ at: new Date().toISOString(), decision: "STOP_AND_REPORT", reason: `${node.actionId}: blocked ${outcome.code}` });
+            run.status = "failed";
+            run.message = `step ${node.id} (${node.actionId}) blocked: ${outcome.code} (${outcome.reason})`;
+            return run;
+          }
+          record = outcome.record;
+          gateUsage = outcome.usage;
+        } else {
+          record = await deps.execute(manifest, input, execOptions);
+        }
       } catch (error) {
         lastError = error instanceof Error ? error.message : "execution threw";
         run.replanLog.push({
@@ -163,6 +238,7 @@ export async function executeCompositionRun(run: CompositionRun, deps: Compositi
           durationMs,
           attempts: attempt,
           output: record.output,
+          ...(gateUsage ? { usage: gateUsage } : {}),
         });
         finished = true;
         break;
@@ -193,6 +269,7 @@ export async function executeCompositionRun(run: CompositionRun, deps: Compositi
           executionId: record.id,
           durationMs,
           attempts: attempt,
+          ...(gateUsage ? { usage: gateUsage } : {}),
         });
         break;
       }
