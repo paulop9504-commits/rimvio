@@ -110,6 +110,7 @@ export function useStudioIntelligence(projectId: string, active: boolean) {
         await refresh();
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : "요청 실패");
+        await refresh();
       } finally {
         if (mounted.current) setBusy(null);
       }
@@ -145,8 +146,8 @@ export function useStudioIntelligence(projectId: string, active: boolean) {
   );
 
   const controlComposition = useCallback(
-    (id: string, action: "approve" | "clarify" | "cancel", answers?: string) =>
-      run(`composition:${action}`, () => request(`${base}/composition/${id}`, post({ action, answers }))),
+    (id: string, action: "approve" | "clarify" | "cancel", answers?: string, expectedPricePlans?: Record<string, string | null>) =>
+      run(`composition:${action}`, () => request(`${base}/composition/${id}`, post({ action, answers, expectedPricePlans }))),
     [base, run],
   );
 

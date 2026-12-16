@@ -216,7 +216,20 @@ export async function handleNetworkRequest(request: ApiRequest): Promise<ApiResu
           return ok({ publications: rows.map((row) => ({ ...row, manifest: undefined, summary: manifestSummary(row) })) });
         }
         if (method === "POST" && !id) {
-          const publication = await submitPublication(store, actor, { manifest: body.manifest });
+          let manifest: unknown = body.manifest;
+          if (manifest === undefined && typeof body.projectId === "string") {
+            // Studio flow: the project's action.json is the submission. Studio projects have no owner field yet,
+            // so the authenticated creator becomes the stamped owner of whatever they submit.
+            const { listProjectFiles } = await import("@/lib/action-platform/studio");
+            const file = (await listProjectFiles(body.projectId)).find((row) => row.path === "action.json");
+            if (!file) throw new NetworkError("validation_failed", "이 프로젝트에 action.json이 없습니다.");
+            try {
+              manifest = JSON.parse(file.contents);
+            } catch {
+              throw new NetworkError("validation_failed", "action.json을 해석할 수 없습니다.");
+            }
+          }
+          const publication = await submitPublication(store, actor, { manifest });
           return ok({ publication: { ...publication, manifest: undefined } }, 201);
         }
         if (method === "GET" && id) {

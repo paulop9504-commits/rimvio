@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveNetworkActor } from "@/lib/action-platform/action-network/actor";
 import { getProject } from "@/lib/action-platform/studio";
 import {
   enqueueComposition,
@@ -39,8 +40,10 @@ export async function POST(request: Request, { params }: Params) {
   }
 
   try {
+    const actor = await resolveNetworkActor(request).catch(() => null);
     const { run, job } = await enqueueComposition({
       projectId,
+      userId: actor?.userId ?? null,
       goal: body.goal,
       execute: body.execute !== false,
       allowActionIds: Array.isArray(body.allowActionIds) ? body.allowActionIds.filter((id) => typeof id === "string") : undefined,

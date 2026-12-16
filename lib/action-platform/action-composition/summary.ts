@@ -21,6 +21,13 @@ export function summarizeComposition(run: CompositionRun, job: StudioJobRecord |
     liveSteps: steps.filter((step) => step.ok && !step.mock).length,
     mockSteps: steps.filter((step) => step.ok && step.mock).length,
     approval: run.approval ?? null,
+    network: run.network
+      ? {
+          costs: run.network.costs,
+          awaiting: run.network.awaiting,
+          approvedNodeIds: Object.keys(run.network.approvals),
+        }
+      : null,
     replanLog: run.replanLog,
     finalVerification: run.finalVerification,
     updatedAt: run.updatedAt,

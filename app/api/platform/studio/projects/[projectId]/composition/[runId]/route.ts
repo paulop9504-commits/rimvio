@@ -5,6 +5,8 @@ import {
   clarifyCompositionRun,
   loadCompositionRun,
 } from "@/lib/action-platform/action-composition";
+import { resolveNetworkActor } from "@/lib/action-platform/action-network/actor";
+import { isNetworkError } from "@/lib/action-platform/action-network/errors";
 import { summarizeComposition } from "@/lib/action-platform/action-composition/summary";
 import { loadStudioJob } from "@/lib/action-platform/coding-agent/async-job";
 
@@ -31,7 +33,7 @@ export async function POST(request: Request, { params }: Params) {
     return NextResponse.json({ ok: false, message: "조합 실행이 없습니다." }, { status: 404 });
   }
 
-  let body: { action?: string; answers?: string };
+  let body: { action?: string; answers?: string; expectedPricePlans?: Record<string, string | null> };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -41,7 +43,22 @@ export async function POST(request: Request, { params }: Params) {
   try {
     let run = existing;
     if (body.action === "approve") {
-      run = (await approveCompositionRun({ runId, approvedBy: "studio-user" })) ?? existing;
+      const actor = await resolveNetworkActor(request).catch(() => null);
+      if (existing.network?.awaiting.length && !actor) {
+        return NextResponse.json({ ok: false, code: "unauthenticated", message: "유료 Action 비용 승인은 로그인이 필요합니다." }, { status: 401 });
+      }
+      try {
+        run = (await approveCompositionRun({ runId, approvedBy: actor?.userId ?? "studio-user", expectedPricePlans: body.expectedPricePlans })) ?? existing;
+      } catch (error) {
+        if (isNetworkError(error)) {
+          const latest = (await loadCompositionRun(runId)) ?? existing;
+          return NextResponse.json(
+            { ok: false, code: error.code, message: error.message, run: summarizeComposition(latest, await loadStudioJob(latest.id)) },
+            { status: error.status },
+          );
+        }
+        throw error;
+      }
     } else if (body.action === "clarify") {
       if (!body.answers?.trim()) {
         return NextResponse.json({ ok: false, message: "답변이 비어 있습니다." }, { status: 400 });

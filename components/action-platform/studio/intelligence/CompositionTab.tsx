@@ -1,7 +1,8 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import type { CompositionSummary } from "@/lib/action-platform/action-composition/summary";
+import { formatMinor } from "@/lib/action-platform/action-network/money";
 import {
   Chip,
   Empty,
@@ -63,7 +64,7 @@ export function CompositionTab({
   loading: boolean;
   busy: string | null;
   onStart: (input: { goal: string; execute: boolean }) => void;
-  onControl: (id: string, action: "approve" | "clarify" | "cancel", answers?: string) => void;
+  onControl: (id: string, action: "approve" | "clarify" | "cancel", answers?: string, expectedPricePlans?: Record<string, string | null>) => void;
 }) {
   const [goal, setGoal] = useState("");
   const [planOnly, setPlanOnly] = useState(false);
@@ -134,7 +135,7 @@ function CompositionDetail({
 }: {
   run: CompositionSummary;
   busy: string | null;
-  onControl: (id: string, action: "approve" | "clarify" | "cancel", answers?: string) => void;
+  onControl: (id: string, action: "approve" | "clarify" | "cancel", answers?: string, expectedPricePlans?: Record<string, string | null>) => void;
 }) {
   const [answers, setAnswers] = useState("");
   const inFlight = run.queueStatus === "queued" || run.queueStatus === "claimed" || run.queueStatus === "running";
@@ -212,6 +213,16 @@ function CompositionDetail({
                 <Chip title="품질 지표이며 안전 인증이 아닙니다">품질 {item.trustScore.toFixed(0)}</Chip>
               ) : null}
               {item.securityVerdict ? <Chip tone={verdictTone(item.securityVerdict)}>보안 {item.securityVerdict}</Chip> : null}
+              {item.network?.listed ? (
+                <Chip tone={item.network.allowed ? (item.network.free ? "ok" : "info") : "warn"} title={item.network.reason}>
+                  {item.network.allowed
+                    ? item.network.free
+                      ? "Hub · 무료"
+                      : `Hub · ${item.network.priceDisplay ?? "유료"}`
+                    : `Hub · ${item.network.code ?? "사용 불가"}`}
+                </Chip>
+              ) : null}
+              {item.network?.licenseKind ? <Chip title="라이선스 종류">{item.network.licenseKind}</Chip> : null}
             </div>
             <p className="text-[10px] text-zinc-500">{item.excluded ? item.excludeReason : item.selectionReason}</p>
           </div>
@@ -249,6 +260,27 @@ function CompositionDetail({
         )}
       </Section>
 
+      {run.network && run.network.costs.length ? (
+        <Section
+          title="비용 · 라이선스 (Hub)"
+          right={
+            run.network.awaiting.length ? <Chip tone="warn">비용 승인 필요</Chip> : run.network.costs.some((cost) => !cost.free) ? <Chip tone="ok">비용 승인됨</Chip> : <Chip tone="ok">무료</Chip>
+          }
+        >
+          {run.network.costs.map((cost) => (
+            <p key={cost.nodeId} className="flex flex-wrap items-center gap-1">
+              <span className="text-zinc-200">{nodeName(cost.actionId)}</span>
+              <Chip tone={cost.free ? "ok" : "info"}>{cost.free ? "무료" : cost.display}</Chip>
+              {cost.licenseKind ? <span className="text-[10px] text-zinc-600">{cost.licenseKind}</span> : null}
+              {run.network?.approvedNodeIds.includes(cost.nodeId) ? <Chip tone="ok">승인됨</Chip> : null}
+            </p>
+          ))}
+          <p className="text-[10px] text-zinc-600">
+            표시 금액은 서버가 계산한 범위입니다. 승인한 가격 기준으로만 청구되며, 승인 전에는 어떤 단계도 실행되지 않습니다. 결제 제공자가 연결되지 않은 환경에서는 유료 단계가 실행되지 않거나 시뮬레이션 청구로만 기록됩니다.
+          </p>
+        </Section>
+      ) : null}
+
       <Section
         title="4. 권한 · 승인"
         right={run.approval?.approvedAt ? <Chip tone="ok">승인됨</Chip> : run.status === "awaiting_approval" ? <Chip tone="warn">승인 필요</Chip> : undefined}
@@ -257,8 +289,18 @@ function CompositionDetail({
         {run.approval?.reasons.length ? <p className="text-amber-200">{run.approval.reasons.join(" · ")}</p> : null}
         {run.status === "awaiting_approval" ? (
           <div className="flex items-center gap-2">
-            <PrimaryButton disabled={busy !== null} onClick={() => onControl(run.id, "approve")}>
-              승인하고 실행
+            <PrimaryButton
+              disabled={busy !== null}
+              onClick={() =>
+                onControl(
+                  run.id,
+                  "approve",
+                  undefined,
+                  run.network?.awaiting.length ? Object.fromEntries(run.network.awaiting.map((item) => [item.nodeId, item.pricePlanId])) : undefined,
+                )
+              }
+            >
+              {run.network?.awaiting.length ? "비용 승인하고 실행" : "승인하고 실행"}
             </PrimaryButton>
             <span className="text-[10px] text-zinc-600">승인 전에는 어떤 단계도 실행되지 않았습니다.</span>
           </div>
@@ -287,6 +329,24 @@ function CompositionDetail({
                 {step.mock ? "Mock · fixture" : "Live"}
               </Chip>
               {step.attempts && step.attempts > 1 ? <Chip tone="warn">시도 {step.attempts}</Chip> : null}
+              {step.usage ? (
+                <Chip
+                  tone={step.usage.billable ? "info" : "neutral"}
+                  title={
+                    step.usage.billable
+                      ? step.usage.providerMode === "simulated"
+                        ? "시뮬레이션 청구 — 실제 결제가 아닙니다"
+                        : undefined
+                      : step.mock
+                        ? "샘플(fixture) 데이터로 실행되어 청구하지 않았습니다"
+                        : "청구 대상이 아닙니다 (무료 · 실패 · 미검증)"
+                  }
+                >
+                  {step.usage.billable
+                    ? `${step.usage.providerMode === "live" ? "청구" : "시뮬레이션 청구"} ${formatMinor(step.usage.amountMinor, step.usage.currency)}${step.usage.replayed ? " · 재사용" : ""}`
+                    : "청구 없음"}
+                </Chip>
+              ) : null}
               {step.durationMs !== undefined ? <span className="text-[10px] text-zinc-600">{step.durationMs}ms</span> : null}
             </div>
             <p className="text-[10px] text-zinc-500">
