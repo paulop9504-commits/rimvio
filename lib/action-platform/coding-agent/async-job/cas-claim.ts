@@ -24,6 +24,7 @@ import {
   DEFAULT_STUDIO_LEASE_MS,
   type StudioClaimResult,
   type StudioFenceWriteResult,
+  type StudioJobKind,
   type StudioJobRecord,
   type StudioJobPollStatus,
 } from "@/lib/action-platform/coding-agent/async-job/types";
@@ -35,6 +36,8 @@ export function newStudioWorkerId(prefix = "studio-worker"): string {
 export async function claimNextStudioJob(input: {
   workerId: string;
   projectId?: string;
+  /** Restrict to these workloads; default = any kind (worker dispatches by `job.kind`). */
+  kinds?: readonly StudioJobKind[];
   leaseMs?: number;
   nowMs?: number;
 }): Promise<StudioClaimResult> {
@@ -43,6 +46,7 @@ export async function claimNextStudioJob(input: {
   const jobs = await listStudioJobs();
   const candidate = jobs.find((job) => {
     if (input.projectId && job.projectId !== input.projectId) return false;
+    if (input.kinds && !input.kinds.includes(job.kind ?? "coding_agent")) return false;
     if (isTerminalPollStatus(job.status)) return false;
     if (job.status === "awaiting_approval") return false;
     return isClaimablePollStatus(job.status, job.leaseExpiresAt, nowMs);

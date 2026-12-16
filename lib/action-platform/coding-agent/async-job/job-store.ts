@@ -66,6 +66,7 @@ async function dualWriteSupabase(job: StudioJobRecord): Promise<void> {
     id: job.id,
     project_id: job.projectId,
     user_id: job.userId,
+    job_kind: job.kind ?? "coding_agent",
     status: job.status,
     task_id: job.taskId,
     worker_id: job.workerId,

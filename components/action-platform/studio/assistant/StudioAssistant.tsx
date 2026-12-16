@@ -1,10 +1,12 @@
 "use client";
 
-import type {
-  AgentMode,
-  ChatMessage,
-  ModelFamily,
-  TaskSummary,
+import { SelfCorrectionCard } from "@/components/action-platform/studio/assistant/SelfCorrectionCard";
+import {
+  harnessPhaseLabel,
+  type AgentMode,
+  type ChatMessage,
+  type ModelFamily,
+  type TaskSummary,
 } from "@/components/action-platform/studio/types/studio-ui";
 
 export function StudioAssistant({
@@ -25,6 +27,8 @@ export function StudioAssistant({
   onOpenCode,
   onDeployFocus,
   onCancel,
+  onResolveApproval,
+  onOpenFile,
 }: {
   mode: AgentMode;
   setMode: (mode: AgentMode) => void;
@@ -43,6 +47,8 @@ export function StudioAssistant({
   onOpenCode: () => void;
   onDeployFocus: () => void;
   onCancel: () => void;
+  onResolveApproval: (approvalId: string, decision: "approve" | "reject") => void;
+  onOpenFile?: (path: string) => void;
 }) {
   return (
     <section className="flex h-full min-h-0 w-full flex-col bg-[#0e0e13]">
@@ -84,7 +90,10 @@ export function StudioAssistant({
         {task ? (
           <div className="rounded-xl border border-white/10 bg-[#14141a] p-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-medium text-zinc-300">작업 진행</p>
+              <p className="text-[11px] font-medium text-zinc-300">
+                작업 진행
+                {task.harnessPhase && task.harnessPhase !== "idle" ? ` · ${harnessPhaseLabel(task.harnessPhase)}` : ""}
+              </p>
               {task.status === "running" ? (
                 <button type="button" onClick={onCancel} className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-zinc-200">
                   중단
@@ -112,14 +121,48 @@ export function StudioAssistant({
                 </li>
               ))}
             </ul>
-            {task.modifiedFiles.length > 0 ? (
-              <p className="mt-2 text-[10px] text-zinc-500">변경 {task.modifiedFiles.join(", ")}</p>
+            {[...task.createdFiles, ...task.modifiedFiles].filter((path, index, all) => all.indexOf(path) === index).length > 0 ? (
+              <ul className="mt-2 space-y-1">
+                {[...task.createdFiles, ...task.modifiedFiles]
+                  .filter((path, index, all) => all.indexOf(path) === index)
+                  .map((path) => (
+                    <li key={path}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFile?.(path)}
+                        className="truncate text-left text-[10px] text-violet-200 hover:underline"
+                      >
+                        {path}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
             ) : null}
             {task.terminalLog ? (
               <pre className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap text-[10px] text-zinc-400">{task.terminalLog}</pre>
             ) : null}
-            {task.approvals?.some((item) => item.status === "pending") ? (
-              <p className="mt-2 text-[10px] text-amber-200">승인 필요: {task.approvals.find((item) => item.status === "pending")?.message}</p>
+            {task.harnessPhase ? (
+              <p className="mt-2 text-[10px] text-zinc-400">
+                Harness · {task.harnessPhase}
+                {task.reasoning?.lastDecision ? ` · ${task.reasoning.lastDecision}` : ""}
+              </p>
+            ) : null}
+            {task.reasoning?.selectedTools?.length ? (
+              <p className="mt-1 text-[10px] text-zinc-500">도구 {task.reasoning.selectedTools.join(", ")}</p>
+            ) : null}
+            {task.toolExecutions?.length ? (
+              <ul className="mt-2 max-h-28 space-y-1 overflow-auto text-[10px] text-zinc-400">
+                {task.toolExecutions.slice(-6).map((row) => (
+                  <li key={row.executionId}>
+                    {row.status === "succeeded" ? "✓" : "✗"} {row.toolId} · {row.inputSummary.slice(0, 48)}
+                    {row.evidenceRefs.length ? ` · evidence=${row.evidenceRefs.length}` : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <SelfCorrectionCard task={task} busy={pending !== null} onResolveApproval={onResolveApproval} />
+            {task.status === "failed" ? (
+              <p className="mt-2 rounded-lg bg-red-500/10 p-2 text-[10px] text-red-200">{task.message}</p>
             ) : null}
             {task.status === "completed" && task.guideline?.passed ? (
               <div className="mt-3 rounded-lg bg-violet-500/15 p-2">

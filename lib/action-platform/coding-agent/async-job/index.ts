@@ -1,11 +1,13 @@
 export type {
   StudioJobRecord,
   StudioJobPollStatus,
+  StudioJobKind,
   StudioClaimResult,
   StudioFenceWriteResult,
 } from "@/lib/action-platform/coding-agent/async-job/types";
 export {
   STUDIO_JOB_POLL_STATUSES,
+  STUDIO_JOB_KINDS,
   DEFAULT_STUDIO_LEASE_MS,
   DEFAULT_STUDIO_HEARTBEAT_MS,
 } from "@/lib/action-platform/coding-agent/async-job/types";

@@ -45,6 +45,9 @@ function summarizeTask(task: Awaited<ReturnType<typeof listTasksForProject>>[num
     modelSelectionReason: task.modelSelectionReason,
     llmUsed: task.llmUsed,
     browserSessionId: task.browserSessionId,
+    harnessPhase: task.harnessPhase ?? null,
+    reasoning: task.reasoning ?? null,
+    selfCorrection: task.selfCorrection ?? null,
   };
 }
 

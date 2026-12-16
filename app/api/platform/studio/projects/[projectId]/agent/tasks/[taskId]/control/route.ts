@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
-import { cancelTask, pauseTask, resumeTask, restoreCheckpoint, switchTaskModel } from "@/lib/action-platform/coding-agent";
+import {
+  cancelTask,
+  loadTask,
+  pauseTask,
+  resolveApproval,
+  resumeTask,
+  restoreCheckpoint,
+  switchTaskModel,
+} from "@/lib/action-platform/coding-agent";
 import type { LLMProviderId, ModelSelectionMode } from "@/lib/action-platform/llm";
 
 export const runtime = "nodejs";
@@ -13,6 +21,7 @@ export async function POST(request: Request, { params }: Params) {
   let body: {
     action?: string;
     checkpointId?: string;
+    approvalId?: string;
     modelMode?: ModelSelectionMode;
     provider?: LLMProviderId | null;
     model?: string | null;
@@ -47,6 +56,18 @@ export async function POST(request: Request, { params }: Params) {
       const task = await cancelTask(taskId);
       if (!task || task.projectId !== projectId) return NextResponse.json({ ok: false, message: "Task가 없습니다." }, { status: 404 });
       return NextResponse.json({ ok: true, task });
+    }
+    if (body.action === "approve_request" || body.action === "reject_request") {
+      if (!body.approvalId) return NextResponse.json({ ok: false, message: "approvalId 필요" }, { status: 400 });
+      const existing = await loadTask(taskId);
+      if (!existing || existing.projectId !== projectId) return NextResponse.json({ ok: false, message: "Task가 없습니다." }, { status: 404 });
+      const task = await resolveApproval({
+        taskId,
+        approvalId: body.approvalId,
+        decision: body.action === "approve_request" ? "approve" : "reject",
+      });
+      if (!task) return NextResponse.json({ ok: false, message: "Task가 없습니다." }, { status: 404 });
+      return NextResponse.json({ ok: true, task: { ...task, approvals: task.approvalRequests } });
     }
     if (body.action === "restore_checkpoint") {
       if (!body.checkpointId) return NextResponse.json({ ok: false, message: "checkpointId 필요" }, { status: 400 });

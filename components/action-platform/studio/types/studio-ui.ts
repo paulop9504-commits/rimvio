@@ -6,7 +6,15 @@ export type AgentMode = "normal" | "rimvio_guide" | "debug" | "review";
 
 export type ModelFamily = "auto" | "openai" | "anthropic" | "gemini" | "xai";
 
-export type RailId = "explorer" | "workspace" | "ai" | "debug" | "deploy" | "analytics" | "settings";
+export type RailId =
+  | "explorer"
+  | "workspace"
+  | "ai"
+  | "intelligence"
+  | "debug"
+  | "deploy"
+  | "analytics"
+  | "settings";
 
 /** Center pane mode — resource kind overrides file editor. */
 export type WorkspaceKind =
@@ -65,7 +73,7 @@ export function workspaceKindForResource(resource: {
 
 export type PreviewTab = "preview" | "docs" | "analytics";
 
-export type ConsoleTab = "terminal" | "problems" | "output" | "debug";
+export type ConsoleTab = "terminal" | "output" | "tests" | "problems" | "build" | "logs" | "debug";
 
 export type TreeNode = { name: string; path?: string; children?: TreeNode[] };
 
@@ -98,10 +106,94 @@ export type TaskSummary = {
   modelSelectionReason?: string | null;
   llmUsed?: boolean;
   terminalLog?: string | null;
-  approvals?: Array<{ id: string; message: string; status: string }>;
+  approvals?: Array<{
+    id: string;
+    message: string;
+    status: string;
+    kind?: string;
+    tool?: string;
+    input?: Record<string, unknown>;
+    resolvedAt?: string | null;
+    consumed?: boolean;
+  }>;
   selectedProvider?: string | null;
   selectedModel?: string | null;
+  harnessPhase?: string | null;
+  reasoning?: {
+    lastDecision?: string;
+    lastDecisionReason?: string;
+    planSummary?: string;
+    selectedTools?: string[];
+  } | null;
+  selfCorrection?: {
+    active?: boolean;
+    message?: string | null;
+    attempt?: number;
+    maxAttempts?: number;
+    beforeSnapshotId?: string | null;
+    lastFailure?: {
+      type?: string;
+      message?: string;
+      severity?: string;
+      retryable?: boolean;
+      recoverable?: boolean;
+      evidenceRefs?: string[];
+    } | null;
+    lastAnalysis?: {
+      detectedProblem?: string;
+      probableRootCause?: string;
+      supportingEvidence?: string[];
+      confidence?: number;
+      affectedComponent?: string;
+      proposedCorrection?: string;
+      correctionRisk?: string;
+    } | null;
+    lastPlan?: {
+      strategy?: string;
+      reason?: string;
+      risk?: string;
+      requiresApproval?: boolean;
+      steps?: string[];
+    } | null;
+    memory?: Array<{ id: string; type: string; cause: string; method: string; result: string; at: string }>;
+  } | null;
+  toolExecutions?: Array<{
+    executionId: string;
+    toolId: string;
+    status: string;
+    inputSummary: string;
+    error: string | null;
+    evidenceRefs: string[];
+    durationMs: number;
+  }>;
 };
+
+export function harnessPhaseLabel(phase: string | null | undefined): string {
+  switch (phase) {
+    case "planning":
+      return "계획";
+    case "retrieving_context":
+      return "맥락";
+    case "executing_tool":
+      return "도구 실행";
+    case "observing":
+      return "관찰";
+    case "evaluating":
+      return "판단";
+    case "recovering":
+      return "복구";
+    case "awaiting_approval":
+      return "승인 대기";
+    case "completed":
+      return "완료";
+    case "failed":
+      return "실패";
+    case "cancelled":
+      return "중단";
+    default:
+      return phase ?? "대기";
+  }
+}
 
 export type ChatMessage = { role: "user" | "assistant"; text: string };
 

@@ -92,6 +92,7 @@ export function useStudioAgent(projectId: string) {
       setLog(`queued · polling ${body.task.id}`);
       const finished = await pollTask(body.task.id);
       const lines = [
+        finished.harnessPhase ? `단계 ${finished.harnessPhase}` : "",
         finished.modelSelectionReason ?? "",
         `llm=${finished.llmUsed ? "yes" : "no"} ${finished.selectedProvider ?? "-"}/${finished.selectedModel ?? "-"}`,
         ...finished.executionPlan.map(
@@ -145,6 +146,28 @@ export function useStudioAgent(projectId: string) {
     setTask(body.task);
     setLog("작업을 중단했습니다.");
   }, [projectId, task?.id]);
+
+  const resolveApproval = useCallback(
+    async (approvalId: string, decision: "approve" | "reject") => {
+      if (!task?.id) return;
+      setPending("approval");
+      try {
+        const response = await fetch(`/api/platform/studio/projects/${projectId}/agent/tasks/${task.id}/control`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: decision === "approve" ? "approve_request" : "reject_request", approvalId }),
+        });
+        const body = (await response.json()) as { task?: TaskSummary; message?: string };
+        if (!response.ok || !body.task) throw new Error(body.message ?? "승인 결정을 반영하지 못했습니다.");
+        setTask(body.task);
+        setLog(decision === "approve" ? "승인했습니다. 작업을 이어갑니다." : "거부했습니다. 작업을 이어갑니다.");
+        await pollTask(task.id);
+      } finally {
+        setPending(null);
+      }
+    },
+    [projectId, task?.id, pollTask],
+  );
 
   const runTest = useCallback(async () => {
     setPending("test");
@@ -230,6 +253,7 @@ export function useStudioAgent(projectId: string) {
     runFile,
     runTest,
     cancel,
+    resolveApproval,
     publish,
   };
 }

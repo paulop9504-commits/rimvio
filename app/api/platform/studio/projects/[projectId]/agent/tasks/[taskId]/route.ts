@@ -22,6 +22,7 @@ export async function GET(_request: Request, { params }: Params) {
     task: {
       ...task,
       status: pollStatus,
+      approvals: task.approvalRequests,
     },
     job: job
       ? {

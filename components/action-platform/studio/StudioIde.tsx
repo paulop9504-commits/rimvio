@@ -7,6 +7,7 @@ import { FileExplorer } from "@/components/action-platform/studio/explorer/FileE
 import { WorkspaceSurface } from "@/components/action-platform/studio/workspace/WorkspaceSurface";
 import { EditorTabs } from "@/components/action-platform/studio/editor/EditorTabs";
 import { StudioAssistant } from "@/components/action-platform/studio/assistant/StudioAssistant";
+import { StudioIntelligencePanel } from "@/components/action-platform/studio/intelligence/StudioIntelligencePanel";
 import { TerminalPanel } from "@/components/action-platform/studio/terminal/TerminalPanel";
 import { LivePreview } from "@/components/action-platform/studio/preview/LivePreview";
 import { ReleasePanel } from "@/components/action-platform/studio/deploy/ReleasePanel";
@@ -258,6 +259,7 @@ export function StudioIde({ projectId }: { projectId: string }) {
               ["explorer", "탐색"],
               ["workspace", "작업"],
               ["ai", "AI"],
+              ["intelligence", "지능"],
               ["debug", "디버그"],
               ["deploy", "배포"],
               ["analytics", "통계"],
@@ -274,7 +276,7 @@ export function StudioIde({ projectId }: { projectId: string }) {
                   return;
                 }
                 setRail(id);
-                if (id === "debug") setConsoleTab("debug");
+                if (id === "debug") setConsoleTab("logs");
                 if (id === "analytics") setPreviewTab("analytics");
               }}
               className={`flex h-9 w-9 items-center justify-center rounded-xl text-[10px] ${
@@ -373,9 +375,14 @@ export function StudioIde({ projectId }: { projectId: string }) {
         </section>
 
         <aside
-          className={`${rail === "ai" ? "flex" : "hidden xl:flex"} w-[min(100%,22rem)] shrink-0 flex-col border-l border-white/10 xl:w-96`}
+          className={`${rail === "ai" || rail === "intelligence" ? "flex" : "hidden xl:flex"} w-[min(100%,22rem)] shrink-0 flex-col border-l border-white/10 xl:w-96`}
         >
-          <div className="flex min-h-0 flex-1 flex-col">
+          {rail === "intelligence" ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <StudioIntelligencePanel projectId={projectId} active />
+            </div>
+          ) : null}
+          <div className={`${rail === "intelligence" ? "hidden" : "flex"} min-h-0 flex-1 flex-col`}>
             <StudioAssistant
               mode={agent.mode}
               setMode={agent.setMode}
@@ -394,6 +401,8 @@ export function StudioIde({ projectId }: { projectId: string }) {
               onOpenCode={() => openFile("action.json")}
               onDeployFocus={() => setRail("deploy")}
               onCancel={() => void agent.cancel()}
+              onResolveApproval={(approvalId, decision) => void agent.resolveApproval(approvalId, decision)}
+              onOpenFile={openFile}
             />
           </div>
           {selectedResource ? (

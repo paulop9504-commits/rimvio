@@ -13,7 +13,14 @@ import { loadStudioJob } from "@/lib/action-platform/coding-agent/async-job/job-
 import {
   DEFAULT_STUDIO_HEARTBEAT_MS,
   DEFAULT_STUDIO_LEASE_MS,
+  type StudioJobKind,
 } from "@/lib/action-platform/coding-agent/async-job/types";
+import {
+  makeIsCancelled,
+  runCompositionKind,
+  runKnowledgeLearningKind,
+  type KindControl,
+} from "@/lib/action-platform/coding-agent/async-job/kinds";
 import { executeQueuedCodingAgentTask } from "@/lib/action-platform/coding-agent/orchestrator";
 import { loadTask } from "@/lib/action-platform/coding-agent/task-store";
 import { toStudioPollStatus } from "@/lib/action-platform/coding-agent/async-job/status";
@@ -25,6 +32,8 @@ const scheduled = new Set<string>();
 export const studioJobWorkerTestHooks: {
   beforeExecute?: (jobId: string) => Promise<void>;
   afterHeartbeat?: (jobId: string) => Promise<void>;
+  /** Fires after each fenced phase write of a non-coding job (knowledge_learning / composition). */
+  afterPhase?: (jobId: string, phase: string) => Promise<void>;
   leaseMs?: number;
   heartbeatMs?: number;
   suppressSchedule?: boolean;
@@ -33,6 +42,7 @@ export const studioJobWorkerTestHooks: {
 export function resetStudioJobWorkerTestHooks(): void {
   delete studioJobWorkerTestHooks.beforeExecute;
   delete studioJobWorkerTestHooks.afterHeartbeat;
+  delete studioJobWorkerTestHooks.afterPhase;
   delete studioJobWorkerTestHooks.leaseMs;
   delete studioJobWorkerTestHooks.heartbeatMs;
   studioJobWorkerTestHooks.suppressSchedule = false;
@@ -55,6 +65,8 @@ export async function tickStudioJobWorker(input?: {
   projectId?: string;
   workerId?: string;
   leaseMs?: number;
+  /** Claim only these workloads (default: any). */
+  kinds?: readonly StudioJobKind[];
 }): Promise<{ ran: boolean; jobId?: string; status?: string; reason?: string }> {
   if (ticking) return { ran: false, reason: "busy" };
   ticking = true;
@@ -66,6 +78,7 @@ export async function tickStudioJobWorker(input?: {
     const claimed = await claimNextStudioJob({
       workerId,
       projectId: input?.projectId,
+      kinds: input?.kinds,
       leaseMs,
     });
     if (!claimed.ok) return { ran: false, reason: claimed.reason };
@@ -80,7 +93,12 @@ export async function tickStudioJobWorker(input?: {
       workerId,
       fenceToken,
       status: "running",
-      progress: { message: "worker claimed — executing coding agent" },
+      progress: {
+        message:
+          (job.kind ?? "coding_agent") === "coding_agent"
+            ? "worker claimed — executing coding agent"
+            : `worker claimed — ${job.kind}`,
+      },
     });
     if (!running.ok) return { ran: false, jobId: job.id, reason: running.reason };
 
@@ -102,6 +120,43 @@ export async function tickStudioJobWorker(input?: {
       const freshJob = await loadStudioJob(job.id);
       if (!freshJob || freshJob.status === "cancelled") {
         return { ran: true, jobId: job.id, status: "cancelled" };
+      }
+
+      if (job.kind && job.kind !== "coding_agent") {
+        const ctl: KindControl = {
+          isCancelled: makeIsCancelled(job.id, fenceToken, () => stopped),
+          report: async (phase, message) => {
+            if (stopped) return false;
+            const wrote = await fencedProgressStudioJob({
+              jobId: job.id,
+              workerId,
+              fenceToken,
+              status: "running",
+              progress: { stage: job.kind, phase, message },
+            });
+            if (!wrote.ok) stopped = true;
+            if (wrote.ok && studioJobWorkerTestHooks.afterPhase) {
+              await studioJobWorkerTestHooks.afterPhase(job.id, phase);
+            }
+            return wrote.ok;
+          },
+        };
+        const outcome =
+          job.kind === "knowledge_learning"
+            ? await runKnowledgeLearningKind(job, ctl)
+            : await runCompositionKind(job, ctl);
+        if (stopped || outcome.status === "cancelled") {
+          return { ran: true, jobId: job.id, status: "cancelled" };
+        }
+        const fin = await fencedFinalizeStudioJob({
+          jobId: job.id,
+          workerId,
+          fenceToken,
+          status: outcome.status,
+          error: outcome.error ?? null,
+          progress: { stage: job.kind, phase: outcome.phase, message: outcome.message },
+        });
+        return { ran: true, jobId: job.id, status: fin.ok ? outcome.status : fin.reason };
       }
 
       const task = await executeQueuedCodingAgentTask(job.taskId, {
