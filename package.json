@@ -212,6 +212,8 @@
     "test:studio-knowledge-learning": "npx tsx scripts/test-studio-knowledge-learning.ts",
     "test:action-trust": "npx tsx scripts/test-action-trust.ts",
     "test:action-composition": "npx tsx scripts/test-action-composition.ts",
+    "test:network-phase14": "npx tsx scripts/test-network-store.ts && npx tsx scripts/test-network-publishing.ts && npx tsx scripts/test-network-licensing.ts && npx tsx scripts/test-network-attribution.ts && npx tsx scripts/test-network-billing.ts && npx tsx scripts/test-network-dashboard.ts && npx tsx scripts/test-network-composition.ts && npx tsx scripts/test-network-disputes.ts && npx tsx scripts/test-network-rls.ts && npx tsx scripts/test-network-api.ts && npx tsx scripts/test-network-e2e.ts",
+    "test:network-phase14:full": "npm run test:network-phase14 && npm run test:studio-phase9-13",
     "test:studio-phase9-13": "npx tsx scripts/test-studio-harness.ts && npx tsx scripts/test-studio-self-correction.ts && npx tsx scripts/test-studio-knowledge-learning.ts && npx tsx scripts/test-action-trust.ts && npx tsx scripts/test-action-composition.ts && npx tsx scripts/test-studio-composition-async.ts && npx tsx scripts/test-studio-intelligence-api-ui.ts",
     "test:agent-runtime-autonomous": "npx tsx scripts/test-agent-runtime-autonomous-e2e.ts",
     "test:capability-ledger": "npx tsx scripts/test-capability-ledger.ts",

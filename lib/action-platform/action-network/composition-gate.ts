@@ -34,6 +34,16 @@ export async function annotateNetworkListing(
       reason: access.reason,
       creatorId: access.publication?.creatorId,
       licenseKind: access.license?.kind,
+      ...(access.quote
+        ? {
+            free: access.quote.free,
+            priceDisplay: access.quote.display,
+            minMinor: access.quote.minMinor,
+            maxMinor: access.quote.maxMinor,
+            currency: access.quote.currency,
+            pricePlanId: access.quote.pricePlanId,
+          }
+        : {}),
     };
   }
   const base: NetworkListingInfo = {

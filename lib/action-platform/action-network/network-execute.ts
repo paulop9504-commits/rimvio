@@ -94,7 +94,11 @@ export async function evaluateNetworkAccess(
   if (!gate.allow) return blocked("security_blocked", gate.reason);
 
   const license = await checkLicense(store, { actionId: pub.actionId, version: pub.version, userId: input.userId, at: input.at });
-  if (!license.valid || !license.license) return blocked("license_invalid", license.reason, { license: license.license });
+  if (!license.valid || !license.license) {
+    // Price is public listing information: show it even before the user has accepted the license.
+    const publicQuote = await quoteFor(store, { actionId: pub.actionId, quantity: input.quantity, at: input.at }).catch(() => null);
+    return blocked("license_invalid", license.reason, { license: license.license, quote: publicQuote });
+  }
 
   const quote = await quoteFor(store, { actionId: pub.actionId, quantity: input.quantity, at: input.at });
   return { listed: true, allowed: true, publication: pub, license: license.license, quote };
