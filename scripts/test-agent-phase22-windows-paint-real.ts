@@ -99,7 +99,20 @@ async function main(): Promise<void> {
       },
     );
     assert.equal(mockFail.ok, false);
-    assert.equal(mockFail.uiInteracted, true);
+    assert.equal(mockFail.uiInteracted, false, "no Paint window found: no strokes were attempted");
+
+    const mockBlank = await interactDrawInPaint(
+      { subject: "car", color: "blue", workDir, savePath },
+      {
+        runPowerShell: async () => ({
+          ok: false,
+          detail: "FAIL:canvas_still_blank",
+          stdout: "FAIL:canvas_still_blank\n",
+        }),
+      },
+    );
+    assert.equal(mockBlank.ok, false);
+    assert.equal(mockBlank.uiInteracted, true, "strokes were attempted but the canvas stayed blank");
 
     // 5. BMP Evidence verify
     const bmpPath = path.join(workDir, "rocket-red.bmp");
