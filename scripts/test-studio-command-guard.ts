@@ -13,6 +13,12 @@ assert.equal(assessCommand("python -c \"open('C:/Windows/note.txt','w')\"").deci
 assert.equal(assessCommand("python -c \"print(1)\"").decision, "allow");
 assert.equal(assessCommand("node -e \"require('child_process').exec('dir')\"").decision, "block");
 assert.equal(assessCommand("git push").decision, "block");
+assert.equal(assessCommand("node --check src/format.js").decision, "allow");
+assert.equal(assessCommand("node src/format.test.ts").decision, "allow");
+assert.equal(assessCommand("format c:").decision, "block");
+assert.equal(assessCommand("format.com c:").decision, "block");
+assert.equal(assessCommand("python -c \"print(1)\" && format d:").decision, "block");
+assert.equal(assessCommand("node --check src/format.js; format c:").decision, "block");
 
 async function main(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "rimvio-command-guard-"));

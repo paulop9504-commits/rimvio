@@ -7,6 +7,12 @@ import { planHubResourceSyncJobs } from "@/lib/globe/resource/plan-hub-resource-
 import { rankContextResources } from "@/lib/globe/resource/rank-context-resources";
 import { runHubResourceSyncWorker } from "@/lib/globe/resource/run-hub-resource-sync-worker";
 
+// The event store prunes events whose datetime is already past, using Date.now() as the default clock.
+// This scenario is dated 2026-07-19 (it passes the same instant as `now` below), so pin the store's
+// clock to it; otherwise the seeded 2026-07-20 trip is pruned on upsert once the real date moves past it.
+const SCENARIO_NOW_MS = Date.parse("2026-07-19T12:00:00.000Z");
+Date.now = () => SCENARIO_NOW_MS;
+
 function seedTripEvent() {
   const stamp = "2026-07-19T08:00:00.000Z";
   return upsertEventCandidate({
@@ -79,12 +85,13 @@ async function run() {
     lat: 37.4602,
     lng: 126.4407,
   });
-  assert.ok(worker.synced.length >= 1);
+  // flight_status and ticket_ingest are stubs (e3cca907): they report ok:false/skipped, never a fake sync.
+  assert.deepEqual(worker.synced, []);
+  assert.equal(worker.skipped.length, warmJobs.length);
 
   const after = findEventCandidate(connected.id);
   assert.ok(after);
-  const flightSync = readResourceLastSyncedAtIso(after, "flight");
-  assert.ok(flightSync);
+  assert.equal(readResourceLastSyncedAtIso(after, "flight"), null, "a skipped stub must not write a sync stamp");
 
   const repeat = await runHubResourceSyncWorker({
     ranked,
