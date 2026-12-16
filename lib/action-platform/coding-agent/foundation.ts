@@ -13,6 +13,7 @@ export type CommandDecision = "allow" | "block" | "approve";
 
 type TrackedProcess = {
   id: string;
+  projectId: string;
   taskId: string;
   command: string;
   status: "running" | "exited" | "killed";
@@ -24,12 +25,23 @@ type TrackedProcess = {
   child: ChildProcess | null;
 };
 
+export type PublicProcess = {
+  id: string;
+  command: string;
+  status: TrackedProcess["status"];
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  startedAt: string;
+  finishedAt: string | null;
+};
+
 const processes = new Map<string, TrackedProcess>();
 const TIMEOUT_MS = 20_000;
 const MAX_OUTPUT = 32_000;
 
 const BLOCK =
-  /\brm\s+-rf\b|\bdel\s+\/s\b|\bformat\b|\bshutdown\b|\bgit\s+push\b|\bgit\s+reset\s+--hard\b|\bos\.system\b|\bsubprocess\b|\bchild_process\b|\.env\b|\bsecret\b|\bcredential\b|powershell\s+-enc|\bdiskpart\b|\breg\s+delete\b/i;
+  /\brm\s+-rf\b|\bdel\s+\/s\b|\bformat\b(?!(?:\.[\w-]+)*\.(?:[cm]?[jt]sx?|json|md|txt)\b)|\bshutdown\b|\bgit\s+push\b|\bgit\s+reset\s+--hard\b|\bos\.system\b|\bsubprocess\b|\bchild_process\b|\.env\b|\bsecret\b|\bcredential\b|powershell\s+-enc|\bdiskpart\b|\breg\s+delete\b/i;
 
 function filesDir(projectId: string): string {
   return path.join(platformRoot(), "projects", safeSegment(projectId), "files");
@@ -63,7 +75,7 @@ export function assessCommand(command: string): { decision: CommandDecision; rea
 
 function scrubEnv(): NodeJS.ProcessEnv {
   const keep = ["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE"];
-  const env: NodeJS.ProcessEnv = { PYTHONIOENCODING: "utf-8" };
+  const env = { PYTHONIOENCODING: "utf-8" } as unknown as NodeJS.ProcessEnv;
   for (const key of keep) {
     if (process.env[key]) env[key] = process.env[key];
   }
@@ -164,11 +176,38 @@ export function getTrackedProcess(id: string): TrackedProcess | null {
   return processes.get(id) ?? null;
 }
 
+export function listProjectProcesses(projectId: string): PublicProcess[] {
+  return [...processes.values()]
+    .filter((proc) => proc.projectId === projectId)
+    .map((proc) => ({
+      id: proc.id,
+      command: proc.command,
+      status: proc.status,
+      exitCode: proc.exitCode,
+      stdout: proc.stdout,
+      stderr: proc.stderr,
+      startedAt: proc.startedAt,
+      finishedAt: proc.finishedAt,
+    }))
+    .reverse();
+}
+
+export function stopProjectProcess(projectId: string, processId: string): { ok: boolean; message: string } {
+  const proc = processes.get(processId);
+  if (!proc || proc.projectId !== projectId) return { ok: false, message: "프로세스가 없습니다." };
+  if (proc.status !== "running") return { ok: true, message: "이미 끝났습니다." };
+  proc.status = "killed";
+  proc.child?.kill();
+  return { ok: true, message: "중단을 요청했습니다." };
+}
+
 export async function runFoundationCommand(input: {
   projectId: string;
   taskId: string;
   command: string;
   approved: boolean;
+  /** Return while the process is still running. The caller can stop it. */
+  wait?: boolean;
 }): Promise<{ ok: boolean; output: Record<string, unknown>; message: string }> {
   const decision = assessCommand(input.command);
   if (decision.decision === "block") {
@@ -189,6 +228,7 @@ export async function runFoundationCommand(input: {
   const id = `proc_${Date.now().toString(36)}`;
   const tracked: TrackedProcess = {
     id,
+    projectId: input.projectId,
     taskId: input.taskId,
     command: input.command,
     status: "running",
@@ -201,16 +241,22 @@ export async function runFoundationCommand(input: {
   };
   processes.set(id, tracked);
   const cwd = filesDir(input.projectId);
-  const result = await new Promise<{ status: TrackedProcess["status"]; exitCode: number | null }>((resolve) => {
+  const done = new Promise<void>((resolve) => {
+    const finish = (status: TrackedProcess["status"], exitCode: number | null) => {
+      tracked.status = status;
+      tracked.exitCode = exitCode;
+      tracked.finishedAt = new Date().toISOString();
+      tracked.child = null;
+      tracked.stdout = redact(tracked.stdout);
+      tracked.stderr = redact(tracked.stderr);
+      resolve();
+    };
     let child: ChildProcess;
     try {
       child = spawn(bin, commandArgs, { cwd, env: scrubEnv(), shell: false, windowsHide: true });
     } catch (error) {
-      tracked.status = "exited";
-      tracked.exitCode = 127;
       tracked.stderr = error instanceof Error ? error.message : "실행하지 못했습니다.";
-      tracked.finishedAt = new Date().toISOString();
-      resolve({ status: "exited", exitCode: 127 });
+      finish("exited", 127);
       return;
     }
     tracked.child = child;
@@ -220,7 +266,7 @@ export async function runFoundationCommand(input: {
       settled = true;
       tracked.status = "killed";
       child.kill();
-      resolve({ status: "killed", exitCode: null });
+      finish("killed", null);
     }, TIMEOUT_MS);
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
@@ -235,24 +281,24 @@ export async function runFoundationCommand(input: {
       settled = true;
       clearTimeout(timer);
       tracked.stderr = clip(`${tracked.stderr}${error.message}`);
-      tracked.status = "exited";
-      resolve({ status: "exited", exitCode: 127 });
+      finish("exited", 127);
     });
     child.on("close", (code) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      const status = tracked.status === "killed" ? "killed" : "exited";
-      resolve({ status, exitCode: code });
+      finish(tracked.status === "killed" ? "killed" : "exited", code);
     });
   });
-  tracked.status = result.status;
-  tracked.exitCode = result.exitCode;
-  tracked.finishedAt = new Date().toISOString();
-  tracked.child = null;
-  tracked.stdout = redact(tracked.stdout);
-  tracked.stderr = redact(tracked.stderr);
-  const ok = result.status === "exited" && result.exitCode === 0;
+  if (input.wait === false) {
+    return {
+      ok: true,
+      output: { processId: id, status: tracked.status, command: input.command },
+      message: "실행을 시작했습니다.",
+    };
+  }
+  await done;
+  const ok = tracked.status === "exited" && tracked.exitCode === 0;
   return {
     ok,
     output: {

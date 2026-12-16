@@ -25,6 +25,11 @@ import { listProviderKeyStatuses } from "@/lib/action-platform/llm/secrets";
 import { draftActionFromFoundation } from "@/lib/action-platform/coding-agent/action-draft";
 import { arithmeticRepair, planAutonomousCoding } from "@/lib/action-platform/coding-agent/autonomous";
 import { killTaskProcesses, saveFoundationRecord } from "@/lib/action-platform/coding-agent/foundation";
+import { detectStudioExecution } from "@/lib/action-platform/studio-execution";
+import { noteStudioTask, studioAgentBrief } from "@/lib/action-platform/studio-memory";
+import { alignHarnessWithTask } from "@/lib/action-platform/coding-agent/harness";
+import type { MultiFileEvidence } from "@/lib/action-platform/coding-agent/multi-file";
+import { runMultiFileDevelopment } from "@/lib/action-platform/coding-agent/multi-file-run";
 import { applyModelSelection, runLlmToolLoop } from "@/lib/action-platform/coding-agent/llm-loop";
 
 function markStep(task: AgentTask, id: string, status: "running" | "done" | "failed" | "skipped", detail?: string): void {
@@ -38,6 +43,29 @@ function markStep(task: AgentTask, id: string, status: "running" | "done" | "fai
 
 async function emit(task: AgentTask, type: Parameters<typeof appendEvent>[1]["type"], message: string, data?: Record<string, unknown>): Promise<void> {
   await appendEvent(task.id, { type, stage: task.stage, message, data });
+}
+
+async function readStudioBrief(task: AgentTask): Promise<void> {
+  try {
+    const brief = await studioAgentBrief(task.projectId);
+    if (!brief || task.observations.includes(brief)) return;
+    task.observations.push(brief);
+  } catch {
+    /* 규칙을 읽지 못해도 작업은 계속합니다. */
+  }
+}
+
+async function rememberStudioTask(task: AgentTask, status: string): Promise<void> {
+  try {
+    await noteStudioTask(task.projectId, {
+      purpose: task.userRequest,
+      changedFiles: [...new Set([...task.createdFiles, ...task.modifiedFiles])],
+      status,
+      error: status === "completed" ? null : task.message,
+    });
+  } catch {
+    /* 기억 저장 실패가 작업을 실패로 만들지 않습니다. */
+  }
 }
 
 function recordError(task: AgentTask, message: string, file?: string): string {
@@ -132,6 +160,7 @@ async function repairManifest(task: AgentTask, issues: string[]): Promise<boolea
 }
 
 async function runGuideLoop(task: AgentTask): Promise<void> {
+  await readStudioBrief(task);
   // OBSERVE
   task.stage = "observe";
   markStep(task, "observe", "running");
@@ -324,6 +353,7 @@ async function runAutonomousPlan(task: AgentTask, files: string[]): Promise<void
   const projectFiles = await listProjectFiles(task.projectId);
   const plan = planAutonomousCoding(task.userRequest, projectFiles);
   if (!plan) return;
+  task.observations.push(detectStudioExecution(projectFiles).summary);
   task.stage = "plan";
   markStep(task, "observe", "done", `파일 ${files.length}개`);
   markStep(task, "plan", "done", plan.map((step) => step.kind).join(" → "));
@@ -373,6 +403,7 @@ async function runAutonomousPlan(task: AgentTask, files: string[]): Promise<void
         if (task.status !== "waiting_approval") task.status = "failed";
         task.message = ran.message;
         await saveFoundationRecord(task);
+        await rememberStudioTask(task, task.status);
         await emit(task, task.status === "waiting_approval" ? "approval_required" : "task_failed", task.message);
         await saveTask(task);
         return;
@@ -380,6 +411,7 @@ async function runAutonomousPlan(task: AgentTask, files: string[]): Promise<void
     }
   }
   await saveFoundationRecord(task);
+  await rememberStudioTask(task, "completed");
   task.stage = "complete";
   task.status = "completed";
   markStep(task, "complete", "done");
@@ -390,7 +422,24 @@ async function runAutonomousPlan(task: AgentTask, files: string[]): Promise<void
   await saveTask(task);
 }
 
+/** Show the 12 multi-file stages on the plan steps the Studio UI already renders. */
+function syncPlanWithMultiFile(task: AgentTask): void {
+  const multi = task.verificationResults?.multiFile as MultiFileEvidence | undefined;
+  if (!multi) return;
+  const stageOf = (id: string) => multi.stages.find((stage) => stage.id === id);
+  const toStep = (status: string | undefined): "done" | "failed" | "skipped" =>
+    status === "done" ? "done" : status === "failed" ? "failed" : "skipped";
+  markStep(task, "observe", toStep(stageOf("context")?.status), stageOf("context")?.detail);
+  markStep(task, "plan", toStep(stageOf("plan")?.status === "done" ? "done" : stageOf("requirements")?.status), stageOf("plan")?.detail);
+  markStep(task, "scaffold", toStep(stageOf("implement")?.status), stageOf("implement")?.detail);
+  markStep(task, "build", toStep(stageOf("types")?.status), stageOf("types")?.detail);
+  markStep(task, "test", toStep(stageOf("test")?.status), stageOf("test")?.detail);
+  markStep(task, "verify", toStep(stageOf("links")?.status), stageOf("links")?.detail);
+  markStep(task, "complete", task.status === "completed" ? "done" : "failed", task.message);
+}
+
 async function runNormalLoop(task: AgentTask): Promise<void> {
+  await readStudioBrief(task);
   // Normal mode reads the real project. It does not publish an Action.
   task.stage = "observe";
   await emit(task, "stage", "OBSERVE");
@@ -398,8 +447,15 @@ async function runNormalLoop(task: AgentTask): Promise<void> {
   await executeTool(task, "project.get_file_tree", {});
   await executeTool(task, "project.get_project_info", {});
   const paths = Array.isArray(listed.output.paths) ? (listed.output.paths as string[]) : [];
-  task.observations.push(`files=${paths.length}`);
   const projectFiles = await listProjectFiles(task.projectId);
+  task.observations.push(`files=${paths.length}`, detectStudioExecution(projectFiles).summary);
+  if (await runMultiFileDevelopment(task, { shouldStop: () => shouldStop(task) })) {
+    syncPlanWithMultiFile(task);
+    await saveFoundationRecord(task);
+    await rememberStudioTask(task, task.status);
+    await saveTask(task);
+    return;
+  }
   if (planAutonomousCoding(task.userRequest, projectFiles)) {
     await runAutonomousPlan(task, paths);
     return;
@@ -420,6 +476,7 @@ async function runNormalLoop(task: AgentTask): Promise<void> {
   });
 
   await saveFoundationRecord(task);
+  await rememberStudioTask(task, "completed");
   task.stage = "complete";
   task.status = "completed";
   task.message = `파일 ${paths.length}개를 확인하고 작업 기록을 남겼습니다. Action 제작은 Rimvio Guide Mode를 사용하세요.`;
@@ -466,10 +523,13 @@ export async function executeQueuedCodingAgentTask(
       await runNormalLoop(task);
     } else if (hasLlm && !options?.forceDeterministic) {
       task.stage = "plan";
-      await emit(task, "stage", "LLM TOOL LOOP");
+      await emit(task, "stage", "AGENT HARNESS");
+      await readStudioBrief(task);
       await options?.onProgress?.(task);
       const llmResult = await runLlmToolLoop(task);
-      if (task.status === "waiting_approval" || task.status === "cancelled" || task.status === "paused") {
+      const afterLoop = task.status as AgentTask["status"];
+      if (afterLoop === "waiting_approval" || afterLoop === "cancelled" || afterLoop === "paused") {
+        alignHarnessWithTask(task);
         await saveTask(task);
       } else if (llmResult.ok) {
         task.status = "completed";
@@ -523,6 +583,8 @@ export async function executeQueuedCodingAgentTask(
   }
 
   const finished = (await loadTask(task.id)) ?? task;
+  alignHarnessWithTask(finished);
+  await saveTask(finished);
   await options?.onProgress?.(finished);
   return finished;
 }
@@ -607,6 +669,42 @@ export async function resumeTask(taskId: string): Promise<AgentTask | null> {
   return executeQueuedCodingAgentTask(taskId, { forceDeterministic: true });
 }
 
+/**
+ * Record a human decision on one pending approval. Does not resume the task — see `resolveApproval`.
+ * Only a user action reaches this; the harness never self-approves.
+ */
+export async function resolveApprovalDecision(input: {
+  taskId: string;
+  approvalId: string;
+  decision: "approve" | "reject";
+  by?: string;
+}): Promise<AgentTask | null> {
+  const task = await loadTask(input.taskId);
+  if (!task) return null;
+  const request = task.approvalRequests.find((item) => item.id === input.approvalId);
+  if (!request) throw new Error("approval not found");
+  if (request.status !== "pending") throw new Error(`approval already ${request.status}`);
+  request.status = input.decision === "approve" ? "approved" : "rejected";
+  request.resolvedAt = new Date().toISOString();
+  request.resolvedBy = input.by ?? "studio-user";
+  task.message = `approval ${request.status}: ${request.message}`;
+  await saveTask(task);
+  await emit(task, "approval_resolved", task.message, { approvalId: request.id, decision: request.status, tool: request.tool });
+  return task;
+}
+
+/** Resolve one approval, then resume the task through the normal async requeue path. */
+export async function resolveApproval(input: {
+  taskId: string;
+  approvalId: string;
+  decision: "approve" | "reject";
+  by?: string;
+}): Promise<AgentTask | null> {
+  const resolved = await resolveApprovalDecision(input);
+  if (!resolved) return null;
+  return resumeTask(input.taskId);
+}
+
 export async function cancelTask(taskId: string): Promise<AgentTask | null> {
   const task = await loadTask(taskId);
   if (!task) return null;
@@ -614,6 +712,7 @@ export async function cancelTask(taskId: string): Promise<AgentTask | null> {
   task.status = "cancelled";
   task.cancelledAt = new Date().toISOString();
   task.message = "cancelled by user";
+  alignHarnessWithTask(task);
   await saveTask(task);
   await emit(task, "task_cancelled", task.message);
   const { markStudioJobCancelled } = await import("@/lib/action-platform/coding-agent/async-job/cas-claim");

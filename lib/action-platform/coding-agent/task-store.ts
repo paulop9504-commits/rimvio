@@ -60,6 +60,11 @@ export async function createEmptyTask(input: {
     browserSessionId: null,
     llmUsed: false,
     terminalLog: null,
+    harness: null,
+    harnessPhase: "idle",
+    reasoning: null,
+    toolExecutions: [],
+    selfCorrection: null,
   };
   await ensureDir(path.join(taskDir(task.id), "events"));
   await saveTask(task);
@@ -162,4 +167,15 @@ export async function saveCheckpoint(task: AgentTask, label: string, files: Reco
 
 export async function loadCheckpoint(taskId: string, checkpointId: string): Promise<Checkpoint | null> {
   return readJson<Checkpoint>(path.join(taskDir(taskId), "checkpoints", `${checkpointId}.json`));
+}
+
+export async function saveHarnessEvidence(
+  taskId: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  await ensureDir(taskDir(taskId));
+  await writeJson(path.join(taskDir(taskId), "harness-evidence.json"), {
+    ...payload,
+    savedAt: new Date().toISOString(),
+  });
 }

@@ -77,6 +77,7 @@ export type AgentToolName =
   | "task.ask_user"
   | "guideline.check"
   | "action.verify"
+  | "code.plan_multi_file"
   | "release.prepare";
 
 export type AgentEventType =
@@ -91,6 +92,7 @@ export type AgentEventType =
   | "error_analyzed"
   | "repair_attempt"
   | "approval_required"
+  | "approval_resolved"
   | "checkpoint"
   | "task_paused"
   | "task_resumed"
@@ -145,6 +147,40 @@ export type ApprovalRequest = {
   message: string;
   status: "pending" | "approved" | "rejected";
   createdAt: string;
+  /** The exact gated call this request covers — an approval never widens to other calls. */
+  tool?: string;
+  toolKey?: string;
+  input?: Record<string, unknown>;
+  resolvedAt?: string | null;
+  resolvedBy?: string | null;
+  /** An approved request authorizes one execution; it is consumed when the harness uses it. */
+  consumed?: boolean;
+};
+
+/** Standardized result of one tool execution. process success (`processOk`) ≠ goal success (`goalOk`). */
+export type ToolExecutionStatus =
+  | "succeeded"
+  | "failed"
+  | "rejected_unregistered"
+  | "rejected_schema"
+  | "rejected_permission"
+  | "timeout";
+
+export type ToolExecutionResult = {
+  executionId: string;
+  toolId: string;
+  status: ToolExecutionStatus;
+  inputSummary: string;
+  output: Record<string, unknown>;
+  error: string | null;
+  evidenceRefs: string[];
+  startedAt: string;
+  completedAt: string;
+  durationMs: number;
+  /** Always true once recorded — no success claim without an observation. */
+  observed: boolean;
+  processOk: boolean;
+  goalOk: boolean;
 };
 
 export type ToolCallRecord = {
@@ -155,6 +191,143 @@ export type ToolCallRecord = {
   ok: boolean;
   at: string;
   durationMs: number;
+  executionId?: string;
+  toolId?: string;
+  status?: ToolExecutionStatus;
+  inputSummary?: string;
+  error?: string | null;
+  evidenceRefs?: string[];
+  startedAt?: string;
+  completedAt?: string;
+};
+
+export type ReasoningDecision = "CONTINUE" | "RETRY" | "RECOVER" | "REQUEST_APPROVAL" | "COMPLETE" | "FAIL";
+
+export type ReasoningLoopState = {
+  goal: string;
+  analyzedGoal: string;
+  planSummary: string;
+  selectedTools: string[];
+  lastDecision: ReasoningDecision;
+  lastDecisionReason: string;
+  observations: string[];
+  iteration: number;
+  startedAt: string;
+  wallClockDeadlineMs: number | null;
+};
+
+export type HarnessPhaseName =
+  | "idle"
+  | "planning"
+  | "retrieving_context"
+  | "executing_tool"
+  | "observing"
+  | "evaluating"
+  | "recovering"
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type HarnessStateSnapshot = {
+  phase: HarnessPhaseName;
+  goal: string;
+  startedAt: string | null;
+  tokensUsed: number;
+  tokenBudget: number;
+  rounds: number;
+  maxRounds: number;
+  repeatStreak: number;
+  lastToolKey: string | null;
+  stopReason: string | null;
+  evidence: Array<{
+    at: string;
+    phase: HarnessPhaseName;
+    kind: "understand" | "context" | "plan" | "tool" | "observe" | "evaluate" | "permission" | "error";
+    summary: string;
+  }>;
+};
+
+export type FailureErrorType =
+  | "CODE"
+  | "INPUT"
+  | "DATA"
+  | "HARNESS"
+  | "RUNTIME"
+  | "PERMISSION"
+  | "UI_STATE"
+  | "NETWORK"
+  | "EXTERNAL_SERVICE"
+  | "VERIFICATION"
+  | "UNKNOWN";
+
+export type ClassifiedFailure = {
+  errorId: string;
+  executionId: string;
+  actionId: string | null;
+  harnessId: string;
+  type: FailureErrorType;
+  message: string;
+  context: Record<string, unknown>;
+  evidenceRefs: string[];
+  retryable: boolean;
+  recoverable: boolean;
+  severity: "low" | "medium" | "high";
+};
+
+export type RootCauseAnalysis = {
+  detectedProblem: string;
+  probableRootCause: string;
+  supportingEvidence: string[];
+  confidence: number;
+  affectedComponent: string;
+  proposedCorrection: string;
+  correctionRisk: "low" | "medium" | "high";
+};
+
+export type CorrectionStrategy =
+  | "RETRY_WITH_SAME_INPUT"
+  | "RETRY_WITH_CORRECTED_INPUT"
+  | "REPAIR_ENVIRONMENT"
+  | "REINITIALIZE_HARNESS"
+  | "REPLAN_ACTION_SEQUENCE"
+  | "USE_EXISTING_FALLBACK"
+  | "REQUEST_USER_APPROVAL"
+  | "STOP_AND_REPORT";
+
+export type CorrectionPlan = {
+  strategy: CorrectionStrategy;
+  reason: string;
+  risk: "low" | "medium" | "high";
+  requiresApproval: boolean;
+  correctedInput?: Record<string, unknown>;
+  steps: string[];
+};
+
+/** Reference-only memory — never treated as ground truth. */
+export type FailureMemoryEntry = {
+  id: string;
+  at: string;
+  referenceOnly: true;
+  type: FailureErrorType;
+  cause: string;
+  actionId: string | null;
+  harnessId: string;
+  method: string;
+  result: "fixed" | "same" | "worse" | "stopped";
+  verification: string | null;
+};
+
+export type SelfCorrectionState = {
+  active: boolean;
+  lastFailure: ClassifiedFailure | null;
+  lastAnalysis: RootCauseAnalysis | null;
+  lastPlan: CorrectionPlan | null;
+  attempt: number;
+  maxAttempts: number;
+  memory: FailureMemoryEntry[];
+  beforeSnapshotId: string | null;
+  message: string | null;
 };
 
 export type AgentTask = {
@@ -200,6 +373,11 @@ export type AgentTask = {
   browserSessionId: string | null;
   llmUsed: boolean;
   terminalLog: string | null;
+  harness?: HarnessStateSnapshot | null;
+  harnessPhase?: HarnessPhaseName;
+  reasoning?: ReasoningLoopState | null;
+  toolExecutions?: ToolExecutionResult[];
+  selfCorrection?: SelfCorrectionState | null;
 };
 
 export type ToolResult = {

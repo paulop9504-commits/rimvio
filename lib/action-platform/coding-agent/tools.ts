@@ -26,9 +26,20 @@ import type {
   AgentToolName,
   ToolCallRecord,
   ToolDefinition,
+  ToolExecutionResult,
   ToolResult,
 } from "@/lib/action-platform/coding-agent/types";
 import { appendEvent, saveTask } from "@/lib/action-platform/coding-agent/task-store";
+import {
+  multiFilePlanHandoff,
+  planMultiFileDevelopment,
+  reviewRequestedPackage,
+} from "@/lib/action-platform/coding-agent/multi-file";
+import {
+  buildToolCallingSpec,
+  summarizeToolInput,
+  validateToolInput,
+} from "@/lib/action-platform/coding-agent/tool-spec";
 
 const ALLOWED_TERMINAL = new Set(["build", "test", "verify", "typecheck", "lint", "package"]);
 const ALIAS_SCRIPT: Record<string, string> = {
@@ -257,7 +268,7 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
         if (!find || !file.contents.includes(find)) {
           return { ok: false, output: { path: rel }, message: "find string not present" };
         }
-        const next = file.contents.replace(find, replace);
+        const next = file.contents.replace(find, () => replace);
         await writeProjectFile(task.projectId, rel, next);
         trackFileWrite(task, rel, true);
         await appendEvent(task.id, { type: "file_written", message: `patched ${rel}`, data: { path: rel } });
@@ -348,6 +359,45 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
             previews: changed.map((file) => ({ path: file.path, preview: file.contents.slice(0, 200) })),
           },
           message: `${changed.length} changed files`,
+        };
+      },
+    },
+    {
+      name: "code.plan_multi_file",
+      description: "Plan one change across several project files. Read-only: nothing is written.",
+      shipped: true,
+      async execute(task, input) {
+        const request = typeof input.request === "string" && input.request.trim() ? input.request : task.userRequest;
+        const files = await listProjectFiles(task.projectId);
+        multiFilePlanHandoff.delete(task.id);
+        const planned = planMultiFileDevelopment(request, files);
+        if (!planned) {
+          return { ok: false, output: { planned: false }, message: "여러 파일에 걸친 변경 요청으로 읽히지 않았습니다." };
+        }
+        if (!planned.ok) {
+          return {
+            ok: false,
+            output: { planned: false, dependency: reviewRequestedPackage(request, files) },
+            message: planned.message,
+          };
+        }
+        const plan = planned.plan;
+        multiFilePlanHandoff.set(task.id, plan);
+        return {
+          ok: true,
+          output: {
+            planned: true,
+            summary: plan.summary,
+            requirements: plan.requirements,
+            analysis: plan.analysis,
+            related: plan.related,
+            targets: plan.targets,
+            created: plan.groups.filter((group) => group.created).map((group) => group.path),
+            modified: plan.groups.filter((group) => !group.created).map((group) => group.path),
+            command: plan.command,
+            dependency: plan.dependency,
+          },
+          message: plan.summary,
         };
       },
     },
@@ -863,42 +913,165 @@ export function createToolRegistry(): Map<AgentToolName, ToolDefinition> {
   return new Map(tools.map((tool) => [tool.name, tool]));
 }
 
+function pushExecution(task: AgentTask, execution: ToolExecutionResult): void {
+  task.toolExecutions = task.toolExecutions ?? [];
+  task.toolExecutions.push(execution);
+  if (task.toolExecutions.length > 120) task.toolExecutions.splice(0, task.toolExecutions.length - 120);
+}
+
 export async function executeTool(
   task: AgentTask,
-  name: AgentToolName,
+  name: AgentToolName | string,
   input: Record<string, unknown> = {},
+  options: { humanApproved?: boolean } = {},
 ): Promise<ToolResult> {
   const registry = createToolRegistry();
-  const tool = registry.get(name);
+  const startedAt = new Date().toISOString();
+  const startedMs = Date.now();
+  const executionId = newId("tex");
+  const inputSummary = summarizeToolInput(input);
+  const tool = registry.get(name as AgentToolName);
+
+  const finish = async (
+    status: ToolExecutionResult["status"],
+    result: ToolResult,
+    evidenceRefs: string[] = [],
+  ): Promise<ToolResult> => {
+    const completedAt = new Date().toISOString();
+    const durationMs = Date.now() - startedMs;
+    const processOk = result.ok;
+    const goalOk =
+      status === "succeeded"
+        ? result.output.verified === false
+          ? false
+          : result.ok
+        : false;
+    const execution: ToolExecutionResult = {
+      executionId,
+      toolId: String(name),
+      status,
+      inputSummary,
+      output: result.output,
+      error: status === "succeeded" ? null : result.message,
+      evidenceRefs,
+      startedAt,
+      completedAt,
+      durationMs,
+      observed: true,
+      processOk,
+      goalOk,
+    };
+    pushExecution(task, execution);
+    if (tool && status !== "rejected_unregistered") {
+      const record: ToolCallRecord = {
+        id: executionId,
+        name: tool.name,
+        input,
+        output: result.output,
+        ok: status === "succeeded",
+        at: completedAt,
+        durationMs,
+        executionId,
+        toolId: tool.name,
+        status,
+        inputSummary,
+        error: execution.error,
+        evidenceRefs,
+        startedAt,
+        completedAt,
+      };
+      task.toolCalls.push(record);
+    }
+    await appendEvent(task.id, {
+      type: "tool_finished",
+      stage: task.stage,
+      message: `${name}: ${result.message}`,
+      data: {
+        ok: status === "succeeded",
+        status,
+        executionId,
+        output: result.output,
+        durationMs,
+        evidenceRefs,
+        processOk,
+        goalOk,
+      },
+    });
+    await saveTask(task);
+    return result;
+  };
+
   if (!tool) {
-    return { ok: false, output: {}, message: `unknown tool ${name}` };
+    await appendEvent(task.id, {
+      type: "tool_started",
+      stage: task.stage,
+      message: String(name),
+      data: { input, rejected: "unregistered" },
+    });
+    return finish("rejected_unregistered", {
+      ok: false,
+      output: {},
+      message: `unregistered tool ${name} — never executed`,
+    });
   }
-  const started = Date.now();
+
+  const spec = buildToolCallingSpec({
+    name: tool.name,
+    description: tool.description,
+    shipped: tool.shipped,
+  });
+  if (!tool.shipped) {
+    await appendEvent(task.id, {
+      type: "tool_started",
+      stage: task.stage,
+      message: tool.name,
+      data: { input, rejected: "not_shipped" },
+    });
+    return finish("rejected_unregistered", {
+      ok: false,
+      output: { shipped: false, tool: tool.name },
+      message: `${tool.name} is not shipped — do not treat as success.`,
+    });
+  }
+
+  // `approved` is a caller privilege, not a model argument: the harness strips it from model input
+  // (stripToolPrivileges) before calling here, so only trusted callers can still set it.
+  const { approved: callerApproved, ...schemaInput } = input;
+  const approvedByCaller = options.humanApproved === true || callerApproved === true;
+  const validated = validateToolInput(spec.inputSchema, schemaInput);
+  if (!validated.ok) {
+    await appendEvent(task.id, {
+      type: "tool_started",
+      stage: task.stage,
+      message: tool.name,
+      data: { input, rejected: "schema", errors: validated.errors },
+    });
+    return finish("rejected_schema", {
+      ok: false,
+      output: { errors: validated.errors },
+      message: `bad args: ${validated.errors.join("; ")}`,
+    });
+  }
+
   await appendEvent(task.id, {
     type: "tool_started",
     stage: task.stage,
-    message: name,
-    data: { input },
+    message: tool.name,
+    data: { input, executionId, spec: spec.toolId },
   });
-  const result = await tool.execute(task, input);
-  const record: ToolCallRecord = {
-    id: newId("tool"),
-    name,
-    input,
-    output: result.output,
-    ok: result.ok,
-    at: new Date().toISOString(),
-    durationMs: Date.now() - started,
-  };
-  task.toolCalls.push(record);
-  await appendEvent(task.id, {
-    type: result.ok ? "tool_finished" : "tool_finished",
-    stage: task.stage,
-    message: `${name}: ${result.message}`,
-    data: { ok: result.ok, output: result.output, durationMs: record.durationMs },
-  });
-  await saveTask(task);
-  return result;
+
+  try {
+    const result = await tool.execute(task, approvedByCaller ? { ...schemaInput, approved: true } : schemaInput);
+    const evidenceRefs: string[] = [];
+    if (typeof result.output.evidenceId === "string") evidenceRefs.push(result.output.evidenceId);
+    if (typeof result.output.evidence_id === "string") evidenceRefs.push(result.output.evidence_id);
+    if (task.executionId) evidenceRefs.push(task.executionId);
+    const status: ToolExecutionResult["status"] = result.ok ? "succeeded" : "failed";
+    return finish(status, result, evidenceRefs);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "tool threw";
+    return finish("failed", { ok: false, output: {}, message });
+  }
 }
 
 export function listToolCatalog(): Array<{ name: AgentToolName; description: string; shipped: boolean }> {
@@ -907,4 +1080,8 @@ export function listToolCatalog(): Array<{ name: AgentToolName; description: str
     description: tool.description,
     shipped: tool.shipped,
   }));
+}
+
+export function listRegisteredToolSpecs() {
+  return listToolCatalog().map((entry) => buildToolCallingSpec(entry));
 }
